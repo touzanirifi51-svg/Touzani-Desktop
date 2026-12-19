@@ -269,7 +269,7 @@ export function InstallModal({
         )}
 
         <p className="mt-3 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-          ملاحظة: التطبيق جاهز كـ Service Worker لاستقبال إشعارات الخلفية (<span dir="ltr">Web Push</span>)، بينما يتطلب إرسال تنبيهات عند إغلاق التطبيق تماماً ربط خادم إشعارات خارجي (VAPID / FCM).
+          تم ضبط مفتاح <span dir="ltr">VAPID</span> العام محلياً لتعمل الإشعارات بسلاسة عندما يكون التطبيق مصغّراً أو في الخلفية، وسيُستكمل إعداد الإرسال عند الإغلاق التام لاحقاً.
         </p>
 
         <button

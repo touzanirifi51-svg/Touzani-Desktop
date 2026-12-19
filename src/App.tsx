@@ -69,6 +69,7 @@ import type {
 } from './types';
 import {
   type NotifState,
+  ensureWebPushSubscription,
   getNotificationState,
   loadNotificationsEnabled,
   playAlarmChime,
@@ -772,20 +773,39 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [paletteOpen]);
 
-  // Live clock & scheduled alarm checker
+  // Ensure Web Push subscription is registered locally with the VAPID public key when permission is granted
   useEffect(() => {
+    if (notifState === 'granted' && notificationsEnabled) {
+      void ensureWebPushSubscription();
+    }
+  }, [notifState, notificationsEnabled]);
+
+  // Live clock & scheduled alarm checker (handles minimized/background throttled tabs cleanly)
+  useEffect(() => {
+    let lastCheck = getClockInfo(new Date());
+
     const checkAlarms = (currentDate: Date) => {
-      const { hhmm, dateKey } = getClockInfo(currentDate);
+      const current = getClockInfo(currentDate);
+      const { hhmm, dateKey } = current;
       const alertKey = `${dateKey} ${hhmm}`;
+      const sameDay = lastCheck.dateKey === dateKey;
+      const windowStart = sameDay ? lastCheck.hhmm : hhmm;
+      lastCheck = current;
 
       const dueTasks = tasksRef.current.filter((task) => {
-        if (task.done || !task.time || task.time !== hhmm) {
+        if (task.done || !task.time) {
           return false;
         }
         if (task.date && task.date !== dateKey) {
           return false;
         }
-        return task.lastAlertedKey !== alertKey;
+        // Match exact minute OR catch up a task that fell inside a throttled background interval
+        const inWindow =
+          task.time === hhmm || (sameDay && task.time > windowStart && task.time <= hhmm);
+        if (!inWindow) {
+          return false;
+        }
+        return task.lastAlertedKey !== alertKey && task.lastAlertedKey !== `${dateKey} ${task.time}`;
       });
 
       if (dueTasks.length === 0) {
@@ -818,7 +838,11 @@ export default function App() {
 
       playAlarmChime(alarmSoundRef.current);
       dueTasks.forEach((t) => {
-        showDesktopNotification('Touzani — حان وقت المهمة', `${t.text} (${t.time})`);
+        showDesktopNotification(
+          'Touzani — حان وقت المهمة',
+          `${t.text} (${t.time})`,
+          `touzani-task-${t.id}-${dateKey}`,
+        );
       });
     };
 
@@ -828,9 +852,19 @@ export default function App() {
       checkAlarms(current);
     };
 
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        tick();
+      }
+    };
+
     checkAlarms(new Date());
     const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
 
   // Notify once on startup if any task scheduled for today already passed while the app was closed
@@ -1467,6 +1501,7 @@ export default function App() {
     if (current === 'granted') {
       setNotificationsEnabled(true);
       saveNotificationsEnabled(true);
+      void ensureWebPushSubscription();
       showToast('تم تشغيل الإشعارات بنجاح', 'success');
       return;
     }
@@ -1476,6 +1511,7 @@ export default function App() {
     if (permission === 'granted') {
       setNotificationsEnabled(true);
       saveNotificationsEnabled(true);
+      void ensureWebPushSubscription();
       playAlarmChime(alarmSound);
       showDesktopNotification(
         'Touzani',

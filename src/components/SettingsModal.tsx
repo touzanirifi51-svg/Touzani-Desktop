@@ -144,7 +144,7 @@ export function SettingsModal({
             )}
 
             <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
-              تعمل إشعارات المهام طالما التطبيق مفتوح أو مصغّر، كما تُعرض المهام الفائتة فور فتحه. لإشعارات عند إغلاق الهاتف أو المتصفح تماماً يلزم ربط خدمة Web Push خارجية.
+              تعمل إشعارات المهام والتحديثات عندما يكون التطبيق مفتوحاً أو مصغّراً أو في الخلفية عبر Service Worker، مع تجهيز اشتراك <span dir="ltr">VAPID</span> محلياً لمرحلة الإرسال عند الإغلاق التام لاحقاً.
             </p>
           </section>
 

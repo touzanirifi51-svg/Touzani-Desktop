@@ -116,7 +116,74 @@ export function playFocusCompleteChime(): void {
 
 export type NotifState = 'granted' | 'denied' | 'default' | 'unsupported';
 
+// Public VAPID key (client-safe applicationServerKey) for Web Push subscription
+export const VAPID_PUBLIC_KEY =
+  'BOlj8KUmM3MNN2sNdhPOrXmd7GdCjPwFCvO7U8IDimkHbvnNT5oDFZ4mdLaQXG06L3lEdIok6qFkqQhfd8d3zBg';
+
 const NOTIF_ENABLED_KEY = 'Touzani_NotificationsEnabled_v1';
+const PUSH_SUBSCRIPTION_KEY = 'Touzani_PushSubscription_v1';
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export function getStoredPushSubscription(): PushSubscriptionJSON | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(PUSH_SUBSCRIPTION_KEY);
+    return raw ? (JSON.parse(raw) as PushSubscriptionJSON) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function ensureWebPushSubscription(): Promise<PushSubscriptionJSON | null> {
+  if (
+    typeof window === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    !('PushManager' in window) ||
+    !('Notification' in window) ||
+    Notification.permission !== 'granted'
+  ) {
+    return null;
+  }
+
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration || !registration.pushManager) {
+      return null;
+    }
+
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+      });
+    }
+
+    const json = subscription.toJSON();
+    try {
+      window.localStorage.setItem(PUSH_SUBSCRIPTION_KEY, JSON.stringify(json));
+    } catch {
+      // Ignore storage errors safely.
+    }
+    return json;
+  } catch {
+    // Gracefully fail in environments without an active SW or push service (e.g. dev/iframe)
+    return null;
+  }
+}
 
 export function loadNotificationsEnabled(): boolean {
   if (typeof window === 'undefined') {
@@ -175,6 +242,7 @@ export function showDesktopNotification(
     return;
   }
 
+  const finalTag = tag ?? `touzani-${Date.now()}`;
   const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
     body,
     dir: 'rtl',
@@ -182,7 +250,7 @@ export function showDesktopNotification(
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     requireInteraction: true,
-    tag: tag ?? `touzani-${Date.now()}`,
+    tag: finalTag,
     renotify: true,
     vibrate: [200, 100, 200],
     data: { url: '/' },
@@ -194,6 +262,16 @@ export function showDesktopNotification(
       .then((registration) => {
         if (registration && typeof registration.showNotification === 'function') {
           return registration.showNotification(title, options);
+        }
+        if (navigator.serviceWorker.controller) {
+          navigator.serviceWorker.controller.postMessage({
+            type: 'SHOW_NOTIFICATION',
+            title,
+            body,
+            tag: finalTag,
+            url: '/',
+          });
+          return undefined;
         }
         const notification = new Notification(title, options);
         window.setTimeout(() => notification.close(), 15_000);
