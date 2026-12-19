@@ -142,26 +142,14 @@ export function saveNotificationsEnabled(enabled: boolean): void {
 }
 
 export function getNotificationState(): NotifState {
-  if (typeof window === 'undefined') {
-    return 'unsupported';
-  }
-  if (window.touzaniDesktop?.isDesktop) {
-    return 'granted';
-  }
-  if (!('Notification' in window)) {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
   return Notification.permission;
 }
 
 export async function requestDesktopNotificationPermission(): Promise<NotifState> {
-  if (typeof window === 'undefined') {
-    return 'unsupported';
-  }
-  if (window.touzaniDesktop?.isDesktop) {
-    return 'granted';
-  }
-  if (!('Notification' in window)) {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
   try {
@@ -183,14 +171,7 @@ export function showDesktopNotification(
   if (!ignoreToggle && !loadNotificationsEnabled()) {
     return;
   }
-  if (window.touzaniDesktop?.isDesktop) {
-    void window.touzaniDesktop.showNotification(title, body);
-    return;
-  }
-  if (!('Notification' in window)) {
-    return;
-  }
-  if (Notification.permission !== 'granted') {
+  if (!('Notification' in window) || Notification.permission !== 'granted') {
     return;
   }
 

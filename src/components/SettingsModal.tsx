@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { ALARM_SOUND_META, SUPPORT_PHONE } from '../constants';
-import type { AlarmSound, TouzaniDesktopSettings } from '../types';
+import type { AlarmSound } from '../types';
 import type { NotifState } from '../utils/alerts';
 
 interface SettingsModalProps {
@@ -22,9 +22,6 @@ interface SettingsModalProps {
   alarmSound: AlarmSound;
   onChangeAlarmSound: (sound: AlarmSound) => void;
   onPreviewSound: (sound: AlarmSound) => void;
-  desktopSettings: TouzaniDesktopSettings | null;
-  onToggleDesktopBackground: (enabled: boolean) => void;
-  onToggleDesktopAutoStart: (enabled: boolean) => void;
   checkingUpdate: boolean;
   hasPendingUpdate: boolean;
   onCheckUpdate: () => void;
@@ -44,9 +41,6 @@ export function SettingsModal({
   alarmSound,
   onChangeAlarmSound,
   onPreviewSound,
-  desktopSettings,
-  onToggleDesktopBackground,
-  onToggleDesktopAutoStart,
   checkingUpdate,
   hasPendingUpdate,
   onCheckUpdate,
@@ -145,38 +139,9 @@ export function SettingsModal({
             )}
 
             <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
-              {window.touzaniDesktop?.isDesktop
-                ? 'في نسخة ويندوز المستقلة (.exe)، يبقى التطبيق يعمل قرب الساعة ويرسل التنبيهات حتى بعد إغلاق النافذة.'
-                : 'على المتصفح أو الهاتف تعمل الإشعارات طالما التطبيق مفتوح أو مصغّر، كما تُعرض المهام الفائتة فور فتحه. لإشعارات الحاسوب بعد إغلاق النافذة بالكامل، استخدم نسخة ويندوز (.exe).'}
+              تعمل إشعارات المهام طالما التطبيق مفتوح أو مصغّر، كما تُعرض المهام الفائتة فور فتحه. لإشعارات عند إغلاق الهاتف أو المتصفح تماماً يلزم ربط خدمة Web Push خارجية.
             </p>
           </section>
-
-          {/* Electron Desktop Background Settings */}
-          {window.touzaniDesktop?.isDesktop && desktopSettings && (
-            <section className="space-y-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <h3 className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-                تشغيل برنامج ويندوز في الخلفية
-              </h3>
-              <label className="flex cursor-pointer items-center justify-between text-xs font-medium text-slate-800 dark:text-slate-200">
-                <span>البقاء بجانب الساعة عند الضغط على X</span>
-                <input
-                  type="checkbox"
-                  checked={desktopSettings.runInBackground}
-                  onChange={(e) => onToggleDesktopBackground(e.target.checked)}
-                  className="h-4 w-4 accent-emerald-600"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between text-xs font-medium text-slate-800 dark:text-slate-200">
-                <span>التشغيل تلقائياً مع بداية ويندوز</span>
-                <input
-                  type="checkbox"
-                  checked={desktopSettings.autoStart}
-                  onChange={(e) => onToggleDesktopAutoStart(e.target.checked)}
-                  className="h-4 w-4 accent-emerald-600"
-                />
-              </label>
-            </section>
-          )}
 
           {/* Alarm Sound */}
           <section className="border-t border-slate-100 pt-4 dark:border-slate-800">

@@ -58,7 +58,6 @@ import type {
   ThemeMode,
   ToastMessage,
   ToastTone,
-  TouzaniDesktopSettings,
   ViewMode,
 } from './types';
 import {
@@ -135,7 +134,6 @@ export default function App() {
       return false;
     }
   });
-  const [desktopSettings, setDesktopSettings] = useState<TouzaniDesktopSettings | null>(null);
   const [alarmQueue, setAlarmQueue] = useState<string[]>([]);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -222,16 +220,6 @@ export default function App() {
   useEffect(() => {
     saveFocusStats(focusStats);
   }, [focusStats]);
-
-  // Load real Windows background/auto-start settings when running inside the Electron app
-  useEffect(() => {
-    if (!window.touzaniDesktop?.isDesktop) {
-      return;
-    }
-    void window.touzaniDesktop.getSettings().then((settings) => {
-      setDesktopSettings(settings);
-    });
-  }, []);
 
   const showToast = useCallback(
     (
@@ -1449,57 +1437,8 @@ export default function App() {
               </div>
             )}
 
-            {/* Real Background Permission Prompt (Windows Electron App only) */}
-            {window.touzaniDesktop?.isDesktop &&
-              desktopSettings &&
-              !desktopSettings.askedPermission && (
-                <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700 dark:bg-slate-900 dark:text-emerald-400">
-                      <BellRing className="h-4.5 w-4.5" strokeWidth={2} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100">
-                        السماح بالتشغيل في الخلفية وإرسال الإشعارات
-                      </p>
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
-                        هل تسمح لـ Touzani بالبقاء قرب الساعة والتشغيل تلقائياً مع ويندوز ليصلك كل تنبيه حتى بعد إغلاق النافذة؟
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!window.touzaniDesktop) return;
-                        await window.touzaniDesktop.setBackgroundMode(true);
-                        const updated = await window.touzaniDesktop.setAutoStart(true);
-                        setDesktopSettings(updated);
-                        showToast('تم تفعيل العمل في الخلفية والتشغيل التلقائي مع ويندوز', 'success');
-                      }}
-                      className="inline-flex min-h-[36px] items-center justify-center rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
-                    >
-                      السماح والتفعيل
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!window.touzaniDesktop) return;
-                        const updated = await window.touzaniDesktop.dismissPrompt();
-                        setDesktopSettings(updated);
-                      }}
-                      className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap"
-                    >
-                      لاحقاً
-                    </button>
-                  </div>
-                </div>
-              )}
-
             {/* Inline Notification Permission Prompt (Browser / PWA) */}
-            {!window.touzaniDesktop?.isDesktop &&
-              notifState === 'default' &&
-              !notifBannerDismissed && (
+            {notifState === 'default' && !notifBannerDismissed && (
                 <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
                   <div className="flex min-w-0 items-center gap-3">
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700 dark:bg-slate-900 dark:text-emerald-400">
@@ -1862,17 +1801,6 @@ export default function App() {
         alarmSound={alarmSound}
         onChangeAlarmSound={handleChangeAlarmSound}
         onPreviewSound={(sound) => playAlarmChime(sound)}
-        desktopSettings={desktopSettings}
-        onToggleDesktopBackground={async (enabled) => {
-          if (!window.touzaniDesktop) return;
-          const updated = await window.touzaniDesktop.setBackgroundMode(enabled);
-          setDesktopSettings(updated);
-        }}
-        onToggleDesktopAutoStart={async (enabled) => {
-          if (!window.touzaniDesktop) return;
-          const updated = await window.touzaniDesktop.setAutoStart(enabled);
-          setDesktopSettings(updated);
-        }}
         checkingUpdate={checkingUpdate}
         hasPendingUpdate={hasPendingUpdate}
         onCheckUpdate={() => void handleCheckUpdatesManual()}

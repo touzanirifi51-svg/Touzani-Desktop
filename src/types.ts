@@ -46,24 +46,3 @@ export interface ToastMessage {
   actionLabel?: string;
   onAction?: () => void;
 }
-
-export interface TouzaniDesktopSettings {
-  runInBackground: boolean;
-  autoStart: boolean;
-  askedPermission: boolean;
-}
-
-export interface TouzaniDesktopBridge {
-  isDesktop: true;
-  getSettings: () => Promise<TouzaniDesktopSettings>;
-  setBackgroundMode: (enabled: boolean) => Promise<TouzaniDesktopSettings>;
-  setAutoStart: (enabled: boolean) => Promise<TouzaniDesktopSettings>;
-  dismissPrompt: () => Promise<TouzaniDesktopSettings>;
-  showNotification: (title: string, body: string) => Promise<boolean>;
-}
-
-declare global {
-  interface Window {
-    touzaniDesktop?: TouzaniDesktopBridge;
-  }
-}

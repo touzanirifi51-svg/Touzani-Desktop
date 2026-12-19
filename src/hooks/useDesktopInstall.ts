@@ -28,7 +28,6 @@ export function useDesktopInstall() {
 
   useEffect(() => {
     const isStandalone =
-      Boolean(window.touzaniDesktop?.isDesktop) ||
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(isStandalone);
@@ -68,7 +67,7 @@ export function useDesktopInstall() {
 
   return {
     canInstall: Boolean(deferredPrompt) && !isInstalled,
-    shouldShowInstallButton: !isInstalled && !window.touzaniDesktop?.isDesktop,
+    shouldShowInstallButton: !isInstalled,
     isInstalled,
     isIOS: platform === 'ios',
     platform,
