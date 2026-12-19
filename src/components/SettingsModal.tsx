@@ -5,6 +5,7 @@ import {
   Download,
   Phone,
   RefreshCw,
+  Trash2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -28,6 +29,8 @@ interface SettingsModalProps {
   onApplyUpdate: () => void;
   showInstallAction: boolean;
   onOpenInstall: () => void;
+  trashCount: number;
+  onOpenTrashSupport: () => void;
   onCopySupport: () => void;
 }
 
@@ -47,6 +50,8 @@ export function SettingsModal({
   onApplyUpdate,
   showInstallAction,
   onOpenInstall,
+  trashCount,
+  onOpenTrashSupport,
   onCopySupport,
 }: SettingsModalProps) {
   if (!isOpen) {
@@ -220,6 +225,37 @@ export function SettingsModal({
                 </button>
               )}
             </div>
+          </section>
+
+          {/* 30-Day Trash Bin & Support Recovery */}
+          <section className="border-t border-slate-100 pt-4 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenTrashSupport();
+              }}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-right transition-colors hover:border-emerald-300 hover:bg-emerald-50/50 dark:border-slate-700 dark:bg-slate-800/70 dark:hover:border-emerald-500/40 dark:hover:bg-emerald-500/10"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400">
+                  <Trash2 className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    سلة المحذوفات وطلبات الدعم
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    استرجاع المهام المحذوفة خلال 30 يوماً
+                  </p>
+                </div>
+              </div>
+              {trashCount > 0 && (
+                <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700 tabular-nums dark:bg-rose-500/20 dark:text-rose-300">
+                  {trashCount}
+                </span>
+              )}
+            </button>
           </section>
 
           {/* Support */}

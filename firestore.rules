@@ -133,7 +133,7 @@ service cloud.firestore {
         ])
         && data.ownerId is string
         && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && (data.ownerId == request.auth.uid || isAdmin())
         && data.text is string
         && data.text.size() >= 1
         && data.text.size() <= 500
@@ -304,6 +304,133 @@ service cloud.firestore {
         && data.lastSeenAt is timestamp;
     }
 
+    function isValidManagedSite(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'domain',
+          'description',
+          'enabled',
+          'maintenanceMessage',
+          'primaryColor',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'domain',
+          'description',
+          'enabled',
+          'maintenanceMessage',
+          'primaryColor',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.domain is string && data.domain.size() >= 1 && data.domain.size() <= 200
+        && data.description is string && data.description.size() <= 300
+        && data.enabled is bool
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300
+        && isValidHexColor(data.primaryColor)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrashItem(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'ownerEmail',
+          'ownerName',
+          'taskId',
+          'text',
+          'time',
+          'date',
+          'status',
+          'priority',
+          'category',
+          'starred',
+          'notes',
+          'subtasks',
+          'restored',
+          'deletedAt',
+          'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'ownerEmail',
+          'ownerName',
+          'taskId',
+          'text',
+          'time',
+          'date',
+          'status',
+          'priority',
+          'category',
+          'starred',
+          'notes',
+          'subtasks',
+          'restored',
+          'deletedAt',
+          'expiresAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerEmail is string && data.ownerEmail.size() <= 200
+        && data.ownerName is string && data.ownerName.size() <= 120
+        && data.taskId is string && isValidId(data.taskId)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.time is string && data.time.size() <= 5
+        && data.date is string && data.date.size() <= 10
+        && data.status is string && data.status in ['todo', 'in_progress', 'done']
+        && data.priority is string && data.priority in ['low', 'medium', 'high']
+        && data.category is string && data.category in ['work', 'personal', 'study', 'health', 'finance']
+        && data.starred is bool
+        && data.notes is string && data.notes.size() <= 4000
+        && isValidSubtaskList(data.subtasks)
+        && data.restored is bool
+        && data.deletedAt is timestamp
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidSupportRequest(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'ownerEmail',
+          'ownerName',
+          'message',
+          'trashItemId',
+          'taskText',
+          'status',
+          'adminReply',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'ownerEmail',
+          'ownerName',
+          'message',
+          'trashItemId',
+          'taskText',
+          'status',
+          'adminReply',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerEmail is string && data.ownerEmail.size() <= 200
+        && data.ownerName is string && data.ownerName.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 600
+        && data.trashItemId is string && data.trashItemId.size() <= 128
+        && data.taskText is string && data.taskText.size() <= 500
+        && data.status is string && data.status in ['pending', 'resolved', 'rejected']
+        && data.adminReply is string && data.adminReply.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -332,13 +459,13 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
 
       match /tasks/{taskId} {
-        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow get: if isValidId(userId) && isValidId(taskId) && (isOwner(userId) || isAdmin());
         allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
 
         allow create: if isVerified()
           && isValidId(userId)
           && isValidId(taskId)
-          && isOwner(userId)
+          && (isOwner(userId) || isAdmin())
           && isValidTaskShape(incoming(), userId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
@@ -373,7 +500,7 @@ service cloud.firestore {
       }
     }
 
-    // Global Site Config & Remote Updates (public read, admin-only write)
+    // Global Site Config & Remote Updates
     match /appConfig/{configId} {
       allow get: if isValidId(configId) && configId == 'site';
       allow list: if false;
@@ -449,6 +576,78 @@ service cloud.firestore {
         && incoming().lastSeenAt == request.time;
 
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Master Control Fleet Sites
+    match /managedSites/{siteId} {
+      allow get: if isValidId(siteId) && (siteId == 'touzani-desktop' || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(siteId)
+        && isValidManagedSite(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(siteId)
+        && isValidManagedSite(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(siteId);
+    }
+
+    // 30-Day Recycle Bin (owner sees own items, admin sees & restores all)
+    match /trashBin/{trashId} {
+      allow get: if isValidId(trashId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isVerified()
+        && isValidId(trashId)
+        && incoming().ownerId == request.auth.uid
+        && isValidTrashItem(incoming())
+        && incoming().deletedAt == request.time;
+
+      allow update: if isValidId(trashId)
+        && isValidTrashItem(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().deletedAt == existing().deletedAt
+        && (
+          isAdmin()
+          || (
+            isVerified()
+            && isOwner(existing().ownerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['restored'])
+          )
+        );
+
+      allow delete: if isValidId(trashId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // User Support & Recovery Requests
+    match /supportRequests/{requestId} {
+      allow get: if isValidId(requestId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isVerified()
+        && isValidId(requestId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().adminReply == ''
+        && isValidSupportRequest(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidSupportRequest(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(requestId);
     }
   }
 }

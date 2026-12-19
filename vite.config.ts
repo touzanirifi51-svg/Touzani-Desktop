@@ -65,13 +65,15 @@ export default defineConfig(() => {
             ),
             'utf8',
           );
-          // Generate real /admin static entry points so direct navigation to /admin returns HTTP 200
+          // Generate real /admin and /control static entry points so direct navigation returns HTTP 200
           const indexHtmlPath = path.join(distDir, 'index.html');
           if (fs.existsSync(indexHtmlPath)) {
-            const adminDir = path.join(distDir, 'admin');
-            fs.mkdirSync(adminDir, {recursive: true});
-            fs.copyFileSync(indexHtmlPath, path.join(adminDir, 'index.html'));
-            fs.copyFileSync(indexHtmlPath, path.join(distDir, 'admin.html'));
+            for (const routeName of ['admin', 'control']) {
+              const routeDir = path.join(distDir, routeName);
+              fs.mkdirSync(routeDir, {recursive: true});
+              fs.copyFileSync(indexHtmlPath, path.join(routeDir, 'index.html'));
+              fs.copyFileSync(indexHtmlPath, path.join(distDir, `${routeName}.html`));
+            }
           }
         },
       },

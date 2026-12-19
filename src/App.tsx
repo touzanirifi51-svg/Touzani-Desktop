@@ -40,6 +40,7 @@ import { Sidebar } from './components/Sidebar';
 import { TaskTableView } from './components/TaskTableView';
 import { TimelineView } from './components/TimelineView';
 import { ToastBanner } from './components/ToastBanner';
+import { TrashSupportModal } from './components/TrashSupportModal';
 import {
   CATEGORY_META,
   POMODORO_PRESETS,
@@ -77,6 +78,7 @@ import {
 } from './utils/alerts';
 import {
   applySiteConfigToDocument,
+  isAdminEmail,
   loadCachedSiteConfig,
   subscribeToBroadcasts,
   subscribeToSiteConfig,
@@ -84,6 +86,19 @@ import {
   upsertUserDirectoryEntry,
   type SiteConfig,
 } from './utils/adminConfig';
+import {
+  addLocalTrashItem,
+  archiveDeletedTaskToCloud,
+  loadLocalTrash,
+  removeLocalTrashItem,
+  restoreTrashItem,
+  submitSupportRequest,
+  subscribeToPrimarySiteStatus,
+  subscribeToUserSupportRequests,
+  subscribeToUserTrash,
+  type SupportRequest,
+  type TrashBinItem,
+} from './utils/masterControl';
 import {
   createCloudTask,
   deleteCloudTask,
@@ -188,12 +203,31 @@ export default function App() {
     if (typeof window === 'undefined') return false;
     const p = window.location.pathname.replace(/\/+$/, '');
     const h = window.location.hash.toLowerCase();
-    return p === '/admin' || p === '/admin.html' || p === '/admin/index.html' || h === '#admin' || h === '#/admin';
+    return (
+      p === '/admin' ||
+      p === '/admin.html' ||
+      p === '/admin/index.html' ||
+      p === '/control' ||
+      p === '/control.html' ||
+      p === '/control/index.html' ||
+      h === '#admin' ||
+      h === '#/admin' ||
+      h === '#control' ||
+      h === '#/control'
+    );
   };
 
-  // /admin SPA routing & live Firestore SiteConfig
+  // /admin & /control SPA routing, live Firestore SiteConfig & Master Control state
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isAdminLocation());
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(() => loadCachedSiteConfig());
+  const [primarySiteStatus, setPrimarySiteStatus] = useState<{
+    enabled: boolean;
+    maintenanceMessage: string;
+  }>({ enabled: true, maintenanceMessage: '' });
+  const [showTrashSupportModal, setShowTrashSupportModal] = useState(false);
+  const [localTrash, setLocalTrash] = useState<TrashBinItem[]>(() => loadLocalTrash());
+  const [cloudTrash, setCloudTrash] = useState<TrashBinItem[]>([]);
+  const [userSupportRequests, setUserSupportRequests] = useState<SupportRequest[]>([]);
   const [remoteUpdateBanner, setRemoteUpdateBanner] = useState<{
     version: string;
     notes: string;
@@ -204,7 +238,7 @@ export default function App() {
     if (window.location.pathname !== path || window.location.hash) {
       window.history.pushState({}, '', path);
     }
-    setIsAdminRoute(path === '/admin');
+    setIsAdminRoute(path === '/admin' || path === '/control');
   }, []);
 
   // Firebase Cloud Sync state (optional — offline localStorage always works)
@@ -436,6 +470,33 @@ export default function App() {
     });
     return () => unsubConfig();
   }, []);
+
+  // Listen to primary site enabled/maintenance status controlled from Master Control App
+  useEffect(() => {
+    const unsubStatus = subscribeToPrimarySiteStatus((status) => {
+      setPrimarySiteStatus(status);
+    });
+    return () => unsubStatus();
+  }, []);
+
+  // Sync user's 30-day cloud trash & support requests when signed in
+  useEffect(() => {
+    if (!cloudUser) {
+      setCloudTrash([]);
+      setUserSupportRequests([]);
+      return;
+    }
+    const unsubTrash = subscribeToUserTrash(cloudUser.uid, (items) => {
+      setCloudTrash(items);
+    });
+    const unsubRequests = subscribeToUserSupportRequests(cloudUser.uid, (requests) => {
+      setUserSupportRequests(requests);
+    });
+    return () => {
+      unsubTrash();
+      unsubRequests();
+    };
+  }, [cloudUser]);
 
   // Track unique session visits and PWA installs safely via atomic +1 counters
   useEffect(() => {
@@ -1170,6 +1231,22 @@ export default function App() {
     showToast('تم نسخ المهمة بنجاح', 'success');
   };
 
+  const mergedTrashItems = useMemo(() => {
+    const byTaskId = new Map<string, TrashBinItem>();
+    for (const item of cloudTrash) {
+      if (!item.restored) {
+        byTaskId.set(item.taskId || item.id, item);
+      }
+    }
+    for (const item of localTrash) {
+      const key = item.taskId || item.id;
+      if (!byTaskId.has(key) && !item.restored) {
+        byTaskId.set(key, item);
+      }
+    }
+    return Array.from(byTaskId.values()).sort((a, b) => b.deletedAt - a.deletedAt);
+  }, [cloudTrash, localTrash]);
+
   const handleDeleteTask = (id: string) => {
     const index = tasks.findIndex((t) => t.id === id);
     if (index === -1) {
@@ -1182,10 +1259,25 @@ export default function App() {
       taskSyncTimersRef.current.delete(id);
     }
     setTasks((prev) => prev.filter((t) => t.id !== id));
+
+    // Archive deleted task into 30-day Trash Bin (local + cloud when signed in)
+    const archivedLocal = addLocalTrashItem(removed);
+    setLocalTrash((prev) => [archivedLocal, ...prev.filter((i) => i.id !== archivedLocal.id)]);
+
     if (cloudUidRef.current) {
       void deleteCloudTask(cloudUidRef.current, id).catch(() => {
         showToast('تعذّر حذف المهمة من السحابة', 'error');
       });
+      if (cloudUser) {
+        void archiveDeletedTaskToCloud(
+          {
+            uid: cloudUser.uid,
+            email: cloudUser.email,
+            displayName: cloudUser.displayName,
+          },
+          removed,
+        );
+      }
     }
     setAlarmQueue((prev) => prev.filter((item) => item !== id));
     if (selectedTaskId === id) {
@@ -1196,7 +1288,7 @@ export default function App() {
     }
 
     showToast(
-      'تم حذف المهمة',
+      'تم نقل المهمة إلى سلة المحذوفات (30 يوماً)',
       'info',
       {
         label: 'تراجع',
@@ -1209,6 +1301,8 @@ export default function App() {
             copy.splice(Math.min(index, copy.length), 0, removed);
             return copy;
           });
+          removeLocalTrashItem(archivedLocal.id);
+          setLocalTrash((prev) => prev.filter((i) => i.id !== archivedLocal.id));
           if (cloudUidRef.current) {
             void createCloudTask(cloudUidRef.current, removed).catch(() => {
               showToast('تعذّرت استعادة المهمة في السحابة', 'error');
@@ -1219,6 +1313,67 @@ export default function App() {
       },
       6000,
     );
+  };
+
+  const handleRestoreFromTrash = (item: TrashBinItem) => {
+    const restoredTask: Task = {
+      id: item.taskId || generateId(),
+      text: item.text,
+      time: item.time || '',
+      date: item.date || getDateKey(new Date()),
+      done: item.status === 'done',
+      status: item.status,
+      priority: item.priority,
+      category: item.category,
+      starred: Boolean(item.starred),
+      notes: item.notes || '',
+      subtasks: Array.isArray(item.subtasks) ? item.subtasks : [],
+      createdAt: Date.now(),
+    };
+    setTasks((prev) => {
+      if (prev.some((t) => t.id === restoredTask.id)) {
+        return prev;
+      }
+      return [restoredTask, ...prev];
+    });
+    removeLocalTrashItem(item.id);
+    setLocalTrash((prev) => prev.filter((i) => i.id !== item.id && i.taskId !== item.taskId));
+    if (cloudUser && item.ownerId === cloudUser.uid && !item.id.startsWith('local-')) {
+      void restoreTrashItem(item).catch(() => {
+        void createCloudTask(cloudUser.uid, restoredTask).catch(() => {
+          showToast('تعذّرت استعادة المهمة في السحابة', 'error');
+        });
+      });
+    } else if (cloudUidRef.current) {
+      void createCloudTask(cloudUidRef.current, restoredTask).catch(() => {
+        showToast('تعذّرت استعادة المهمة في السحابة', 'error');
+      });
+    }
+    showToast('تم استرجاع المهمة بنجاح', 'success');
+  };
+
+  const handleSendSupportRequest = async (message: string, trashItem?: TrashBinItem) => {
+    if (!cloudUser) {
+      showToast('سجّل الدخول بـ Google أولاً لإرسال طلب الدعم', 'info');
+      return;
+    }
+    try {
+      await submitSupportRequest(
+        {
+          uid: cloudUser.uid,
+          email: cloudUser.email,
+          displayName: cloudUser.displayName,
+        },
+        {
+          message,
+          trashItemId: trashItem && !trashItem.id.startsWith('local-') ? trashItem.id : undefined,
+          taskText: trashItem?.text,
+        },
+      );
+      showToast('تم إرسال طلب الدعم إلى الإدارة بنجاح', 'success');
+    } catch {
+      showToast('تعذّر إرسال طلب الدعم، حاول مرة أخرى', 'error');
+    }
   };
 
   const handleFocusTask = (id: string) => {
@@ -1516,6 +1671,27 @@ export default function App() {
         />
         <ToastBanner toast={toast} onClose={dismissToast} />
       </>
+    );
+  }
+
+  if (!primarySiteStatus.enabled && !isAdminEmail(cloudUser?.email)) {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#05080f] p-6 text-right text-slate-100">
+        <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-[#0b111d] p-7 text-center shadow-2xl">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-400">
+            <Clock className="h-7 w-7" />
+          </div>
+          <h1 className="text-xl font-bold text-white">{siteConfig.siteTitle || 'Touzani'}</h1>
+          <p className="mt-3 text-sm leading-relaxed text-slate-300">
+            {primarySiteStatus.maintenanceMessage ||
+              'الموقع متوقف مؤقتاً للصيانة والتحديث، يرجى المحاولة لاحقاً.'}
+          </p>
+          <p className="mt-5 font-mono text-xs text-slate-500" dir="ltr">
+            Support: {SUPPORT_PHONE}
+          </p>
+        </div>
+        <ToastBanner toast={toast} onClose={dismissToast} />
+      </div>
     );
   }
 
@@ -2301,6 +2477,8 @@ export default function App() {
         onApplyUpdate={() => void applyUpdate()}
         showInstallAction={shouldShowInstallButton}
         onOpenInstall={handleInstallClick}
+        trashCount={mergedTrashItems.length}
+        onOpenTrashSupport={() => setShowTrashSupportModal(true)}
         onCopySupport={() => {
           if (navigator.clipboard?.writeText) {
             void navigator.clipboard.writeText(SUPPORT_PHONE).then(
@@ -2311,6 +2489,18 @@ export default function App() {
             showToast(`رقم الدعم والاستفسار: ${SUPPORT_PHONE}`, 'info');
           }
         }}
+      />
+
+      {/* 30-Day Trash Bin & Support Recovery Modal */}
+      <TrashSupportModal
+        isOpen={showTrashSupportModal}
+        onClose={() => setShowTrashSupportModal(false)}
+        trashItems={mergedTrashItems}
+        supportRequests={userSupportRequests}
+        isSignedIn={Boolean(cloudUser)}
+        onRestoreTask={handleRestoreFromTrash}
+        onSendSupportRequest={handleSendSupportRequest}
+        onSignIn={() => void handleSignInCloud()}
       />
 
       {/* Offline Connectivity Indicator */}
