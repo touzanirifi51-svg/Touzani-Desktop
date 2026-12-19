@@ -37,9 +37,9 @@ export interface SiteConfig {
 }
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
-  siteTitle: 'Touzani',
+  siteTitle: 'Touzani - توزاني | الموقع الرسمي',
   siteDescription:
-    'منظم مهام يومية عربي مع منبه الوقت، إشعارات سطح المكتب، النسخ الاحتياطي، والعمل بدون إنترنت.',
+    'Touzani - الموقع الرسمي لتوزاني. حمّل تطبيق توزاني مجاناً لجميع الهواتف والحواسيب',
   logoUrl: '',
   bannerUrl: '',
   primaryColor: '#059669',
@@ -121,21 +121,35 @@ export function applySiteConfigToDocument(config: SiteConfig): void {
   if (typeof document === 'undefined') {
     return;
   }
-  document.title = config.siteTitle || 'Touzani';
+  const effectiveTitle =
+    config.siteTitle && config.siteTitle !== 'Touzani'
+      ? config.siteTitle
+      : DEFAULT_SITE_CONFIG.siteTitle;
+  const effectiveDescription = config.siteDescription || DEFAULT_SITE_CONFIG.siteDescription;
+
+  document.title = effectiveTitle;
   document.documentElement.style.setProperty('--touzani-primary', config.primaryColor);
   document.documentElement.style.setProperty('--touzani-secondary', config.secondaryColor);
 
   const metaDesc = document.querySelector('meta[name="description"]');
-  if (metaDesc && config.siteDescription) {
-    metaDesc.setAttribute('content', config.siteDescription);
+  if (metaDesc) {
+    metaDesc.setAttribute('content', effectiveDescription);
   }
   const ogTitle = document.querySelector('meta[property="og:title"]');
-  if (ogTitle && config.siteTitle) {
-    ogTitle.setAttribute('content', config.siteTitle);
+  if (ogTitle) {
+    ogTitle.setAttribute('content', effectiveTitle);
   }
   const ogDesc = document.querySelector('meta[property="og:description"]');
-  if (ogDesc && config.siteDescription) {
-    ogDesc.setAttribute('content', config.siteDescription);
+  if (ogDesc) {
+    ogDesc.setAttribute('content', effectiveDescription);
+  }
+  const twitterTitle = document.querySelector('meta[name="twitter:title"]');
+  if (twitterTitle) {
+    twitterTitle.setAttribute('content', effectiveTitle);
+  }
+  const twitterDesc = document.querySelector('meta[name="twitter:description"]');
+  if (twitterDesc) {
+    twitterDesc.setAttribute('content', effectiveDescription);
   }
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta && config.primaryColor) {

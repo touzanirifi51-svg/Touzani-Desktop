@@ -1812,11 +1812,7 @@ export default function App() {
                   />
                 )}
                 <h1 className="truncate text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                  {viewMode === 'install' || viewMode === 'analytics'
-                    ? activeTitle
-                    : siteConfig.siteTitle !== 'Touzani'
-                      ? `${siteConfig.siteTitle} · ${activeTitle}`
-                      : activeTitle}
+                  Touzani · {activeTitle}
                 </h1>
               </div>
               <p className="hidden truncate text-xs text-slate-500 dark:text-slate-400 sm:block">
@@ -2362,6 +2358,16 @@ export default function App() {
                 onToggleDone={handleToggleDone}
               />
             )}
+
+            {/* About Touzani Footer Section */}
+            <footer className="no-print mt-4 rounded-2xl border border-slate-200/80 bg-white/80 px-5 py-4 text-right text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Touzani — توزاني | الموقع الرسمي
+              </h2>
+              <p className="mt-1.5">
+                <strong>Touzani (توزاني)</strong> هو موقع وتطبيق عربي مجاني لتنظيم المهام اليومية وإدارة الوقت مع منبّه التنبيهات، مؤقت التركيز، لوحة كانبان، والتحليلات. يمكنك تحميل تطبيق <strong>Touzani</strong> مجاناً كتطبيق مستقل على جميع الهواتف والحواسيب (Android و iPhone و Windows و Mac) والعمل بدون إنترنت مع إمكانية المزامنة السحابية بحساب Google.
+              </p>
+            </footer>
           </div>
         </main>
       </div>
