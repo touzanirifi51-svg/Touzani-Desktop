@@ -17,7 +17,6 @@ import {
   RefreshCw,
   Search,
   Settings,
-  ShieldCheck,
   Smartphone,
   SunMedium,
   Table2,
@@ -26,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
-import { AdminPage } from './components/AdminPage';
+import AdminPage from './pages/Admin';
 import { AlarmModal } from './components/AlarmModal';
 import { AnalyticsView } from './components/AnalyticsView';
 import { CommandPalette } from './components/CommandPalette';
@@ -78,7 +77,6 @@ import {
 } from './utils/alerts';
 import {
   applySiteConfigToDocument,
-  isAdminEmail,
   loadCachedSiteConfig,
   subscribeToBroadcasts,
   subscribeToSiteConfig,
@@ -186,10 +184,15 @@ export default function App() {
 
   const [showBgNotifModal, setShowBgNotifModal] = useState(false);
 
+  const isAdminLocation = () => {
+    if (typeof window === 'undefined') return false;
+    const p = window.location.pathname.replace(/\/+$/, '');
+    const h = window.location.hash.toLowerCase();
+    return p === '/admin' || p === '/admin.html' || p === '/admin/index.html' || h === '#admin' || h === '#/admin';
+  };
+
   // /admin SPA routing & live Firestore SiteConfig
-  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.location.pathname === '/admin' : false,
-  );
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isAdminLocation());
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(() => loadCachedSiteConfig());
   const [remoteUpdateBanner, setRemoteUpdateBanner] = useState<{
     version: string;
@@ -198,7 +201,7 @@ export default function App() {
   const initialBroadcastLoadedRef = useRef(false);
 
   const navigateTo = useCallback((path: string) => {
-    if (window.location.pathname !== path) {
+    if (window.location.pathname !== path || window.location.hash) {
       window.history.pushState({}, '', path);
     }
     setIsAdminRoute(path === '/admin');
@@ -396,13 +399,17 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Sync browser back/forward navigation for /admin route
+  // Sync browser back/forward & hash navigation for /admin route
   useEffect(() => {
-    const onPopState = () => {
-      setIsAdminRoute(window.location.pathname === '/admin');
+    const syncRoute = () => {
+      setIsAdminRoute(isAdminLocation());
     };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
   }, []);
 
   // Apply live Firestore site customization (title, description, colors, theme-color)
@@ -1494,8 +1501,6 @@ export default function App() {
   const NotifIcon =
     notifState === 'granted' ? BellRing : notifState === 'denied' ? BellOff : Bell;
 
-  const isAdminUser = Boolean(cloudUser && isAdminEmail(cloudUser.email));
-
   if (isAdminRoute) {
     return (
       <>
@@ -1503,6 +1508,7 @@ export default function App() {
           user={cloudUser}
           authReady={authReady}
           siteConfig={siteConfig}
+          onUpdateLocalSiteConfig={setSiteConfig}
           onSignIn={() => void handleSignInCloud()}
           onSignOut={() => void handleSignOutCloud()}
           onBackToApp={() => navigateTo('/')}
@@ -1607,19 +1613,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Admin Dashboard Quick Link (visible strictly to owner account) */}
-            {isAdminUser && (
-              <button
-                type="button"
-                onClick={() => navigateTo('/admin')}
-                title="لوحة تحكم المدير"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#ff0033] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#e1002d] whitespace-nowrap"
-              >
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden sm:inline">Admin</span>
-              </button>
-            )}
-
             {/* Smart Always-Visible Download/Install Button */}
             <button
               type="button"
