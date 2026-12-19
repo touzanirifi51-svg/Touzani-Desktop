@@ -15,11 +15,26 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isVerified()
+        && request.auth.token.email == 'touzanirifi51@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string
         && id.size() >= 1
         && id.size() <= 128
         && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidOptionalUrl(val) {
+      return val is string
+        && val.size() <= 500
+        && (val == '' || val.matches('^(https?://|/).+'));
     }
 
     function incoming() {
@@ -148,6 +163,147 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+          'siteTitle',
+          'siteDescription',
+          'logoUrl',
+          'bannerUrl',
+          'primaryColor',
+          'secondaryColor',
+          'latestVersion',
+          'updateNotes',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'siteTitle',
+          'siteDescription',
+          'logoUrl',
+          'bannerUrl',
+          'primaryColor',
+          'secondaryColor',
+          'latestVersion',
+          'updateNotes',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.siteTitle is string
+        && data.siteTitle.size() >= 1
+        && data.siteTitle.size() <= 80
+        && data.siteDescription is string
+        && data.siteDescription.size() <= 300
+        && isValidOptionalUrl(data.logoUrl)
+        && isValidOptionalUrl(data.bannerUrl)
+        && isValidHexColor(data.primaryColor)
+        && isValidHexColor(data.secondaryColor)
+        && data.latestVersion is string
+        && data.latestVersion.size() <= 64
+        && data.updateNotes is string
+        && data.updateNotes.size() <= 500
+        && data.updatedBy is string
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCounters(data) {
+      return data.keys().hasAll([
+          'visitsCount',
+          'registeredCount',
+          'installsCount',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'visitsCount',
+          'registeredCount',
+          'installsCount',
+          'updatedAt'
+        ])
+        && data.visitsCount is int && data.visitsCount >= 0
+        && data.registeredCount is int && data.registeredCount >= 0
+        && data.installsCount is int && data.installsCount >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCounterIncrement(newData, oldData) {
+      return isValidCounters(newData)
+        && newData.diff(oldData).affectedKeys().size() == 2
+        && (
+          (
+            newData.diff(oldData).affectedKeys().hasOnly(['visitsCount', 'updatedAt'])
+            && newData.visitsCount == oldData.visitsCount + 1
+          )
+          || (
+            newData.diff(oldData).affectedKeys().hasOnly(['registeredCount', 'updatedAt'])
+            && newData.registeredCount == oldData.registeredCount + 1
+          )
+          || (
+            newData.diff(oldData).affectedKeys().hasOnly(['installsCount', 'updatedAt'])
+            && newData.installsCount == oldData.installsCount + 1
+          )
+        );
+    }
+
+    function isValidBroadcast(data) {
+      return data.keys().hasAll([
+          'title',
+          'body',
+          'type',
+          'active',
+          'authorId',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'body',
+          'type',
+          'active',
+          'authorId',
+          'createdAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.body is string
+        && data.body.size() >= 1
+        && data.body.size() <= 600
+        && data.type is string
+        && data.type in ['info', 'update', 'alert']
+        && data.active is bool
+        && data.authorId is string
+        && data.authorId == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDirectoryEntry(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'createdAt',
+          'lastSeenAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'createdAt',
+          'lastSeenAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() <= 200
+        && isValidOptionalUrl(data.photoURL)
+        && data.createdAt is timestamp
+        && data.lastSeenAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -215,6 +371,84 @@ service cloud.firestore {
           && isValidId(taskId)
           && isOwner(userId);
       }
+    }
+
+    // Global Site Config & Remote Updates (public read, admin-only write)
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'site';
+      allow list: if false;
+
+      allow create, update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'site'
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Aggregate Analytics Counters (atomic +1 increment protection)
+    match /appMeta/{metaId} {
+      allow get: if isValidId(metaId) && metaId == 'counters';
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(metaId)
+        && metaId == 'counters'
+        && isValidCounters(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(metaId)
+        && metaId == 'counters'
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && isValidCounters(incoming()))
+          || isValidCounterIncrement(incoming(), existing())
+        );
+
+      allow delete: if false;
+    }
+
+    // Admin Broadcast Notifications
+    match /broadcasts/{broadcastId} {
+      allow get: if isValidId(broadcastId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(broadcastId)
+        && isValidBroadcast(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(broadcastId)
+        && isValidBroadcast(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if isAdmin() && isValidId(broadcastId);
+    }
+
+    // Registered User Directory (PII strictly isolated to owner or admin)
+    match /userDirectory/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidDirectoryEntry(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().lastSeenAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidDirectoryEntry(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastSeenAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(userId);
     }
   }
 }

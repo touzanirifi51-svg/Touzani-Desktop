@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Smartphone,
   SunMedium,
   Table2,
@@ -25,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
+import { AdminPage } from './components/AdminPage';
 import { AlarmModal } from './components/AlarmModal';
 import { AnalyticsView } from './components/AnalyticsView';
 import { CommandPalette } from './components/CommandPalette';
@@ -74,6 +76,16 @@ import {
   saveNotificationsEnabled,
   showDesktopNotification,
 } from './utils/alerts';
+import {
+  applySiteConfigToDocument,
+  isAdminEmail,
+  loadCachedSiteConfig,
+  subscribeToBroadcasts,
+  subscribeToSiteConfig,
+  trackSiteCounter,
+  upsertUserDirectoryEntry,
+  type SiteConfig,
+} from './utils/adminConfig';
 import {
   createCloudTask,
   deleteCloudTask,
@@ -173,6 +185,24 @@ export default function App() {
   } = useAppUpdater({ onUpdateAvailable: handleUpdateDetected });
 
   const [showBgNotifModal, setShowBgNotifModal] = useState(false);
+
+  // /admin SPA routing & live Firestore SiteConfig
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.location.pathname === '/admin' : false,
+  );
+  const [siteConfig, setSiteConfig] = useState<SiteConfig>(() => loadCachedSiteConfig());
+  const [remoteUpdateBanner, setRemoteUpdateBanner] = useState<{
+    version: string;
+    notes: string;
+  } | null>(null);
+  const initialBroadcastLoadedRef = useRef(false);
+
+  const navigateTo = useCallback((path: string) => {
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    setIsAdminRoute(path === '/admin');
+  }, []);
 
   // Firebase Cloud Sync state (optional — offline localStorage always works)
   const [cloudUser, setCloudUser] = useState<User | null>(null);
@@ -323,7 +353,7 @@ export default function App() {
     [showToast],
   );
 
-  // Listen to Firebase Auth state & persist user name/photo locally
+  // Listen to Firebase Auth state & persist user name/photo locally + directory
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setCloudUser(user);
@@ -341,6 +371,16 @@ export default function App() {
         } catch {
           // Ignore storage errors.
         }
+        void upsertUserDirectoryEntry({
+          uid: user.uid,
+          displayName: user.displayName,
+          email: user.email,
+          photoURL: user.photoURL,
+        }).then((isNewUser) => {
+          if (isNewUser) {
+            void trackSiteCounter('registeredCount');
+          }
+        });
       } else {
         setSavedUserProfile(null);
         try {
@@ -355,6 +395,105 @@ export default function App() {
     });
     return () => unsubscribe();
   }, []);
+
+  // Sync browser back/forward navigation for /admin route
+  useEffect(() => {
+    const onPopState = () => {
+      setIsAdminRoute(window.location.pathname === '/admin');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Apply live Firestore site customization (title, description, colors, theme-color)
+  useEffect(() => {
+    applySiteConfigToDocument(siteConfig);
+  }, [siteConfig]);
+
+  useEffect(() => {
+    const unsubConfig = subscribeToSiteConfig((next) => {
+      setSiteConfig(next);
+      try {
+        const seen = window.localStorage.getItem('Touzani_SeenRemoteVersion_v1');
+        if (!seen) {
+          window.localStorage.setItem('Touzani_SeenRemoteVersion_v1', next.latestVersion);
+        } else if (next.latestVersion && next.latestVersion !== seen) {
+          setRemoteUpdateBanner({
+            version: next.latestVersion,
+            notes: next.updateNotes || 'يوجد تحديث جديد، هل تريد التحديث؟',
+          });
+        }
+      } catch {
+        // Ignore storage errors.
+      }
+    });
+    return () => unsubConfig();
+  }, []);
+
+  // Track unique session visits and PWA installs safely via atomic +1 counters
+  useEffect(() => {
+    try {
+      if (!window.sessionStorage.getItem('touzani_visit_counted')) {
+        window.sessionStorage.setItem('touzani_visit_counted', '1');
+        void trackSiteCounter('visitsCount');
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+
+    const onAppInstalled = () => {
+      try {
+        if (!window.localStorage.getItem('touzani_install_counted')) {
+          window.localStorage.setItem('touzani_install_counted', '1');
+          void trackSiteCounter('installsCount');
+        }
+      } catch {
+        void trackSiteCounter('installsCount');
+      }
+    };
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => window.removeEventListener('appinstalled', onAppInstalled);
+  }, []);
+
+  // Real-time Admin broadcast notifications to all connected users
+  useEffect(() => {
+    const unsubBroadcasts = subscribeToBroadcasts((messages) => {
+      if (messages.length === 0) {
+        initialBroadcastLoadedRef.current = true;
+        return;
+      }
+      const newest = messages[0];
+      try {
+        const lastSeenId = window.localStorage.getItem('Touzani_LastBroadcastId_v1');
+        if (!initialBroadcastLoadedRef.current) {
+          initialBroadcastLoadedRef.current = true;
+          if (!lastSeenId) {
+            window.localStorage.setItem('Touzani_LastBroadcastId_v1', newest.id);
+            return;
+          }
+        }
+        if (lastSeenId !== newest.id) {
+          window.localStorage.setItem('Touzani_LastBroadcastId_v1', newest.id);
+          playAlarmChime(alarmSoundRef.current);
+          showDesktopNotification(
+            newest.title,
+            newest.body,
+            `touzani-broadcast-${newest.id}`,
+            true,
+          );
+          showToast(
+            `${newest.title} — ${newest.body}`,
+            newest.type === 'alert' ? 'error' : newest.type === 'update' ? 'success' : 'info',
+            undefined,
+            7000,
+          );
+        }
+      } catch {
+        // Ignore storage errors.
+      }
+    }, 5);
+    return () => unsubBroadcasts();
+  }, [showToast]);
 
   // Show first-visit notification & background permission modal after 3 seconds
   useEffect(() => {
@@ -1355,6 +1494,25 @@ export default function App() {
   const NotifIcon =
     notifState === 'granted' ? BellRing : notifState === 'denied' ? BellOff : Bell;
 
+  const isAdminUser = Boolean(cloudUser && isAdminEmail(cloudUser.email));
+
+  if (isAdminRoute) {
+    return (
+      <>
+        <AdminPage
+          user={cloudUser}
+          authReady={authReady}
+          siteConfig={siteConfig}
+          onSignIn={() => void handleSignInCloud()}
+          onSignOut={() => void handleSignOutCloud()}
+          onBackToApp={() => navigateTo('/')}
+          onToast={(text, tone) => showToast(text, tone)}
+        />
+        <ToastBanner toast={toast} onClose={dismissToast} />
+      </>
+    );
+  }
+
   return (
     <div className="print-expand flex h-[100dvh] overflow-hidden bg-[#f4f6f8] text-slate-900 dark:bg-[#0b1120] dark:text-slate-100 lg:h-screen">
       <input
@@ -1426,9 +1584,22 @@ export default function App() {
             </button>
 
             <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                {activeTitle}
-              </h1>
+              <div className="flex items-center gap-2">
+                {siteConfig.logoUrl && (
+                  <img
+                    src={siteConfig.logoUrl}
+                    alt={siteConfig.siteTitle}
+                    className="h-7 w-7 shrink-0 rounded-lg object-cover ring-1 ring-slate-200 dark:ring-slate-700"
+                  />
+                )}
+                <h1 className="truncate text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  {viewMode === 'install' || viewMode === 'analytics'
+                    ? activeTitle
+                    : siteConfig.siteTitle !== 'Touzani'
+                      ? `${siteConfig.siteTitle} · ${activeTitle}`
+                      : activeTitle}
+                </h1>
+              </div>
               <p className="hidden truncate text-xs text-slate-500 dark:text-slate-400 sm:block">
                 {activeSubtitle}
               </p>
@@ -1436,12 +1607,28 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Admin Dashboard Quick Link (visible strictly to owner account) */}
+            {isAdminUser && (
+              <button
+                type="button"
+                onClick={() => navigateTo('/admin')}
+                title="لوحة تحكم المدير"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#ff0033] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#e1002d] whitespace-nowrap"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Admin</span>
+              </button>
+            )}
+
             {/* Smart Always-Visible Download/Install Button */}
             <button
               type="button"
               onClick={handleInstallClick}
               title={isInstalled ? 'التطبيق مثبت بالفعل على جهازك' : 'تحميل وتثبيت التطبيق'}
-              className="group inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-l from-blue-600 via-indigo-600 to-violet-600 px-3 sm:px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-indigo-500/25 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-indigo-500/35 active:translate-y-0 whitespace-nowrap"
+              style={{
+                background: `linear-gradient(to left, ${siteConfig.secondaryColor}, ${siteConfig.primaryColor})`,
+              }}
+              className="group inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-xs font-bold text-white shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 whitespace-nowrap"
             >
               <Download className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-hover:translate-y-0.5" />
               <span className="sm:hidden">حمّل</span>
@@ -1592,6 +1779,71 @@ export default function App() {
           </div>
 
           <div className="mx-auto max-w-[1080px] space-y-4">
+            {/* Live Admin-Published Remote Banner */}
+            {siteConfig.bannerUrl && viewMode !== 'install' && (
+              <div className="no-print relative overflow-hidden rounded-2xl border border-slate-200 shadow-sm dark:border-slate-800">
+                <img
+                  src={siteConfig.bannerUrl}
+                  alt={siteConfig.siteTitle}
+                  className="h-32 w-full object-cover sm:h-40"
+                />
+                <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent p-4 text-white">
+                  <p className="text-base font-bold">{siteConfig.siteTitle}</p>
+                  {siteConfig.siteDescription && (
+                    <p className="mt-0.5 line-clamp-2 text-xs text-slate-200">
+                      {siteConfig.siteDescription}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Admin-Published Remote Update Banner */}
+            {remoteUpdateBanner && (
+              <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-300 bg-indigo-50 px-4 py-3 shadow-sm dark:border-indigo-500/40 dark:bg-indigo-500/15">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                    <RefreshCw className="h-4.5 w-4.5" strokeWidth={2.2} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100">
+                      يوجد تحديث جديد ({remoteUpdateBanner.version})، هل تريد التحديث؟
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      {remoteUpdateBanner.notes}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        window.localStorage.setItem(
+                          'Touzani_SeenRemoteVersion_v1',
+                          remoteUpdateBanner.version,
+                        );
+                      } catch {
+                        // Ignore.
+                      }
+                      setRemoteUpdateBanner(null);
+                      void applyUpdate();
+                    }}
+                    className="inline-flex min-h-[36px] items-center justify-center rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 whitespace-nowrap"
+                  >
+                    تحديث الآن
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRemoteUpdateBanner(null)}
+                    className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap"
+                  >
+                    لاحقاً
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Automatic Update Banner */}
             {updateAvailable && (
               <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 shadow-sm dark:border-emerald-500/40 dark:bg-emerald-500/15">

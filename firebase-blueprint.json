@@ -133,6 +133,75 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global site customization and remote update version controlled exclusively by the admin.",
+      "type": "object",
+      "properties": {
+        "siteTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "siteDescription": { "type": "string", "maxLength": 300 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "primaryColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "secondaryColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "latestVersion": { "type": "string", "maxLength": 64 },
+        "updateNotes": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "siteTitle",
+        "siteDescription",
+        "logoUrl",
+        "bannerUrl",
+        "primaryColor",
+        "secondaryColor",
+        "latestVersion",
+        "updateNotes",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "SiteCounters": {
+      "title": "SiteCounters",
+      "description": "Aggregate analytics counters (visits, registered users, installs).",
+      "type": "object",
+      "properties": {
+        "visitsCount": { "type": "integer" },
+        "registeredCount": { "type": "integer" },
+        "installsCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visitsCount", "registeredCount", "installsCount", "updatedAt"]
+    },
+    "BroadcastMessage": {
+      "title": "BroadcastMessage",
+      "description": "Admin-authored broadcast notification delivered in real time to all app users.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "type": { "type": "string", "enum": ["info", "update", "alert"] },
+        "active": { "type": "boolean" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "type", "active", "authorId", "createdAt"]
+    },
+    "UserDirectoryEntry": {
+      "title": "UserDirectoryEntry",
+      "description": "Authenticated user profile summary readable only by the user or the admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "createdAt", "lastSeenAt"]
     }
   },
   "firestore": {
@@ -143,6 +212,22 @@
     "/users/{userId}/tasks/{taskId}": {
       "schema": { "$ref": "#/entities/TaskItem" },
       "description": "Private tasks subcollection owned strictly by userId."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Publicly readable global site configuration (docId 'site'), writable strictly by admin."
+    },
+    "/appMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/SiteCounters" },
+      "description": "Aggregate analytics counters (docId 'counters') with atomic +1 increment protection."
+    },
+    "/broadcasts/{broadcastId}": {
+      "schema": { "$ref": "#/entities/BroadcastMessage" },
+      "description": "Broadcast notifications authored exclusively by the admin."
+    },
+    "/userDirectory/{userId}": {
+      "schema": { "$ref": "#/entities/UserDirectoryEntry" },
+      "description": "Private registered-user summary readable strictly by owner or admin."
     }
   }
 }
