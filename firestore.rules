@@ -1,0 +1,220 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidWorkspaceShape(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'scratchpad',
+          'theme',
+          'alarmSound',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'scratchpad',
+          'theme',
+          'alarmSound',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.scratchpad is string
+        && data.scratchpad.size() <= 10000
+        && data.theme is string
+        && data.theme in ['light', 'dark']
+        && data.alarmSound is string
+        && data.alarmSound in ['gentle', 'classic', 'digital']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubtaskList(subtasks) {
+      return subtasks is list
+        && subtasks.size() <= 30
+        && (
+          subtasks.size() == 0
+          || (
+            subtasks[0] is map
+            && subtasks[0].keys().hasAll(['id', 'text', 'done'])
+            && subtasks[0].keys().hasOnly(['id', 'text', 'done'])
+            && subtasks[0].id is string
+            && subtasks[0].id.size() >= 1
+            && subtasks[0].id.size() <= 128
+            && subtasks[0].text is string
+            && subtasks[0].text.size() >= 1
+            && subtasks[0].text.size() <= 300
+            && subtasks[0].done is bool
+          )
+        );
+    }
+
+    function isValidTaskShape(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'text',
+          'time',
+          'date',
+          'done',
+          'status',
+          'priority',
+          'category',
+          'starred',
+          'notes',
+          'subtasks',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'text',
+          'time',
+          'date',
+          'done',
+          'status',
+          'priority',
+          'category',
+          'starred',
+          'notes',
+          'subtasks',
+          'lastAlertedKey',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 500
+        && data.time is string
+        && data.time.size() <= 5
+        && data.time.matches('^(|([01][0-9]|2[0-3]):[0-5][0-9])$')
+        && data.date is string
+        && data.date.size() <= 10
+        && data.date.matches('^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$')
+        && data.done is bool
+        && data.status is string
+        && data.status in ['todo', 'in_progress', 'done']
+        && ((data.status == 'done') == data.done)
+        && data.priority is string
+        && data.priority in ['low', 'medium', 'high']
+        && data.category is string
+        && data.category in ['work', 'personal', 'study', 'health', 'finance']
+        && data.starred is bool
+        && data.notes is string
+        && data.notes.size() <= 4000
+        && isValidSubtaskList(data.subtasks)
+        && (
+          !('lastAlertedKey' in data)
+          || (data.lastAlertedKey is string && data.lastAlertedKey.size() <= 20)
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidWorkspaceShape(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidWorkspaceShape(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'scratchpad',
+          'theme',
+          'alarmSound',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      match /tasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(taskId)
+          && isOwner(userId)
+          && isValidTaskShape(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(taskId)
+          && isOwner(userId)
+          && isValidTaskShape(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'text',
+            'time',
+            'date',
+            'done',
+            'status',
+            'priority',
+            'category',
+            'starred',
+            'notes',
+            'subtasks',
+            'lastAlertedKey',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(taskId)
+          && isOwner(userId);
+      }
+    }
+  }
+}

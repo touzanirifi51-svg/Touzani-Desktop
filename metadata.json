@@ -1,0 +1,6 @@
+{
+  "name": "Touzani",
+  "description": "منظم مهام يومية عربي مع منبه الوقت، إشعارات سطح المكتب، النسخ الاحتياطي المحلي، والطباعة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
