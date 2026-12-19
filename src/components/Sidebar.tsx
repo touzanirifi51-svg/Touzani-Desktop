@@ -10,6 +10,7 @@ import {
   Phone,
   Printer,
   Search,
+  Smartphone,
   Star,
   Sun,
   SunMedium,
@@ -43,6 +44,8 @@ interface SidebarProps {
   cloudLoading: boolean;
   onSignInCloud: () => void;
   onSignOutCloud: () => void;
+  isInstalled: boolean;
+  onOpenInstallPage: () => void;
 }
 
 const SMART_VIEW_ICONS: Record<SmartView, typeof SunMedium> = {
@@ -79,6 +82,8 @@ export function Sidebar({
   cloudLoading,
   onSignInCloud,
   onSignOutCloud,
+  isInstalled,
+  onOpenInstallPage,
 }: SidebarProps) {
   const completionPct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
 
@@ -325,8 +330,30 @@ export function Sidebar({
             </button>
           </div>
 
-          {/* Cloud Sync Row */}
+          {/* Install Guide Link / Installed Status */}
           <div className="mt-2.5 border-t border-slate-100 pt-2.5 dark:border-slate-800/80">
+            {isInstalled ? (
+              <div className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-[11.5px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                التطبيق مثبت
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenInstallPage();
+                  onCloseMobile();
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-blue-600 via-indigo-600 to-violet-600 px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-sm shadow-indigo-500/20 transition-all hover:brightness-105"
+              >
+                <Smartphone className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                صفحة تثبيت التطبيق
+              </button>
+            )}
+          </div>
+
+          {/* Cloud Sync Row */}
+          <div className="mt-2 border-t border-slate-100 pt-2 dark:border-slate-800/80">
             {cloudUserName ? (
               <div className="flex items-center justify-between gap-2 text-[11.5px]">
                 <span className="flex min-w-0 items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">

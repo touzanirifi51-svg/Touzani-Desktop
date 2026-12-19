@@ -10,12 +10,14 @@ import {
   Clock,
   Columns3,
   Download,
+  LogOut,
   Menu,
   PanelLeft,
   Plus,
   RefreshCw,
   Search,
   Settings,
+  Smartphone,
   SunMedium,
   Table2,
   Timer,
@@ -27,7 +29,9 @@ import { AlarmModal } from './components/AlarmModal';
 import { AnalyticsView } from './components/AnalyticsView';
 import { CommandPalette } from './components/CommandPalette';
 import { InstallModal } from './components/InstallModal';
+import { InstallPageView } from './components/InstallPageView';
 import { KanbanView } from './components/KanbanView';
+import { NotificationPermissionModal } from './components/NotificationPermissionModal';
 import { QuickAddBar } from './components/QuickAddBar';
 import { RightDock } from './components/RightDock';
 import { SettingsModal } from './components/SettingsModal';
@@ -146,7 +150,8 @@ export default function App() {
   const [pomodoroRunning, setPomodoroRunning] = useState(false);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
 
-  const { canInstall, shouldShowInstallButton, platform, install } = useDesktopInstall();
+  const { canInstall, isInstalled, shouldShowInstallButton, platform, install } =
+    useDesktopInstall();
   const [showInstallModal, setShowInstallModal] = useState(false);
   const isOnline = useOnlineStatus();
 
@@ -167,8 +172,34 @@ export default function App() {
     checkForUpdates,
   } = useAppUpdater({ onUpdateAvailable: handleUpdateDetected });
 
+  const [showBgNotifModal, setShowBgNotifModal] = useState(false);
+
   // Firebase Cloud Sync state (optional — offline localStorage always works)
   const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [savedUserProfile, setSavedUserProfile] = useState<{
+    displayName: string;
+    photoURL: string | null;
+    email: string | null;
+  } | null>(() => {
+    try {
+      const raw = window.localStorage.getItem('Touzani_UserProfile_v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        displayName?: string;
+        photoURL?: string | null;
+        email?: string | null;
+      };
+      if (!parsed.displayName) return null;
+      return {
+        displayName: parsed.displayName,
+        photoURL: parsed.photoURL ?? null,
+        email: parsed.email ?? null,
+      };
+    } catch {
+      return null;
+    }
+  });
+  const [avatarBroken, setAvatarBroken] = useState(false);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [authReady, setAuthReady] = useState(false);
 
@@ -292,18 +323,57 @@ export default function App() {
     [showToast],
   );
 
-  // Listen to Firebase Auth state
+  // Listen to Firebase Auth state & persist user name/photo locally
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setCloudUser(user);
       setAuthReady(true);
-      if (!user) {
+      setAvatarBroken(false);
+      if (user) {
+        const profile = {
+          displayName: user.displayName || user.email || 'مستخدم Google',
+          photoURL: user.photoURL ?? null,
+          email: user.email ?? null,
+        };
+        setSavedUserProfile(profile);
+        try {
+          window.localStorage.setItem('Touzani_UserProfile_v1', JSON.stringify(profile));
+        } catch {
+          // Ignore storage errors.
+        }
+      } else {
+        setSavedUserProfile(null);
+        try {
+          window.localStorage.removeItem('Touzani_UserProfile_v1');
+        } catch {
+          // Ignore storage errors.
+        }
         cloudPrefsReadyRef.current = false;
         offeredLocalUploadRef.current = null;
         lastHydratedScratchpadRef.current = null;
       }
     });
     return () => unsubscribe();
+  }, []);
+
+  // Show first-visit notification & background permission modal after 3 seconds
+  useEffect(() => {
+    if (getNotificationState() !== 'default') {
+      return;
+    }
+    try {
+      if (window.localStorage.getItem('Touzani_BgNotifPromptDismissed_v1') === '1') {
+        return;
+      }
+    } catch {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (getNotificationState() === 'default') {
+        setShowBgNotifModal(true);
+      }
+    }, 3000);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Hydrate workspace prefs & subscribe to cloud tasks once signed in
@@ -1214,24 +1284,73 @@ export default function App() {
   const handleInstallDesktop = async () => {
     const installed = await install();
     if (installed) {
-      showToast('تم تثبيت Touzani على الحاسوب بنجاح', 'success');
+      showToast('تم التثبيت بنجاح! 🎉', 'success');
     }
   };
 
+  const handleInstallClick = () => {
+    if (isInstalled) {
+      setShowInstallModal(true);
+      return;
+    }
+    if (platform === 'ios') {
+      setShowInstallModal(true);
+      return;
+    }
+    if (canInstall) {
+      void handleInstallDesktop();
+    } else {
+      setShowInstallModal(true);
+    }
+  };
+
+  const handleAllowBgNotifications = async () => {
+    setShowBgNotifModal(false);
+    setNotifBannerDismissed(true);
+    try {
+      window.localStorage.setItem('Touzani_BgNotifPromptDismissed_v1', '1');
+      window.localStorage.setItem('Touzani_NotifBannerDismissed_v1', '1');
+    } catch {
+      // Ignore safely.
+    }
+    await handleToggleNotifications(true);
+  };
+
+  const handleDismissBgNotifications = () => {
+    setShowBgNotifModal(false);
+    try {
+      window.localStorage.setItem('Touzani_BgNotifPromptDismissed_v1', '1');
+    } catch {
+      // Ignore safely.
+    }
+  };
+
+  const activeUserProfile = cloudUser
+    ? {
+        displayName: cloudUser.displayName || cloudUser.email || 'مستخدم Google',
+        photoURL: cloudUser.photoURL ?? null,
+        email: cloudUser.email ?? null,
+      }
+    : savedUserProfile;
+
   const activeTitle =
-    viewMode === 'analytics'
-      ? 'التحليلات'
-      : selectedCategory
-        ? CATEGORY_META[selectedCategory].label
-        : SMART_VIEW_META[smartView].label;
+    viewMode === 'install'
+      ? 'تثبيت التطبيق'
+      : viewMode === 'analytics'
+        ? 'التحليلات'
+        : selectedCategory
+          ? CATEGORY_META[selectedCategory].label
+          : SMART_VIEW_META[smartView].label;
   const activeSubtitle =
-    viewMode === 'analytics'
-      ? selectedCategory
-        ? `معدلات إنجاز واتجاهات إنتاجية تصنيف ${CATEGORY_META[selectedCategory].label}`
-        : 'معدلات الإنجاز الأسبوعية واتجاهات الإنتاجية'
-      : selectedCategory
-        ? `جميع مهام تصنيف ${CATEGORY_META[selectedCategory].label}`
-        : SMART_VIEW_META[smartView].description;
+    viewMode === 'install'
+      ? 'ثبّت Touzani على هاتفك أو حاسوبك ليعمل كتطبيق مستقل'
+      : viewMode === 'analytics'
+        ? selectedCategory
+          ? `معدلات إنجاز واتجاهات إنتاجية تصنيف ${CATEGORY_META[selectedCategory].label}`
+          : 'معدلات الإنجاز الأسبوعية واتجاهات الإنتاجية'
+        : selectedCategory
+          ? `جميع مهام تصنيف ${CATEGORY_META[selectedCategory].label}`
+          : SMART_VIEW_META[smartView].description;
 
   const NotifIcon =
     notifState === 'granted' ? BellRing : notifState === 'denied' ? BellOff : Bell;
@@ -1252,8 +1371,14 @@ export default function App() {
         onCloseMobile={() => setSidebarOpen(false)}
         smartView={smartView}
         selectedCategory={selectedCategory}
-        onSelectSmartView={setSmartView}
-        onSelectCategory={setSelectedCategory}
+        onSelectSmartView={(view) => {
+          setSmartView(view);
+          if (viewMode === 'install') setViewMode('table');
+        }}
+        onSelectCategory={(cat) => {
+          setSelectedCategory(cat);
+          if (viewMode === 'install') setViewMode('table');
+        }}
         smartCounts={smartCounts}
         categoryCounts={categoryCounts}
         clockTime={clock.timeFull}
@@ -1272,6 +1397,8 @@ export default function App() {
         cloudLoading={cloudLoading}
         onSignInCloud={handleSignInCloud}
         onSignOutCloud={handleSignOutCloud}
+        isInstalled={isInstalled}
+        onOpenInstallPage={() => setViewMode('install')}
         onCopySupport={() => {
           if (navigator.clipboard?.writeText) {
             void navigator.clipboard.writeText(SUPPORT_PHONE).then(
@@ -1309,15 +1436,78 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {shouldShowInstallButton && (
+            {/* Smart Always-Visible Download/Install Button */}
+            <button
+              type="button"
+              onClick={handleInstallClick}
+              title={isInstalled ? 'التطبيق مثبت بالفعل على جهازك' : 'تحميل وتثبيت التطبيق'}
+              className="group inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-l from-blue-600 via-indigo-600 to-violet-600 px-3 sm:px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-indigo-500/25 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-indigo-500/35 active:translate-y-0 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-hover:translate-y-0.5" />
+              <span className="sm:hidden">حمّل</span>
+              <span className="hidden sm:inline">حمّل التطبيق</span>
+            </button>
+
+            {/* Google Auth Sign-In / User Profile & Sign-Out */}
+            {activeUserProfile ? (
+              <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-1.5 py-1 dark:border-slate-700 dark:bg-slate-800">
+                {activeUserProfile.photoURL && !avatarBroken ? (
+                  <img
+                    src={activeUserProfile.photoURL}
+                    alt={activeUserProfile.displayName}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarBroken(true)}
+                    className="h-6.5 w-6.5 shrink-0 rounded-full object-cover ring-1 ring-emerald-500/30"
+                  />
+                ) : (
+                  <span className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">
+                    {activeUserProfile.displayName.charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <span className="hidden max-w-[110px] truncate text-xs font-semibold text-slate-800 dark:text-slate-100 xl:inline">
+                  {activeUserProfile.displayName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleSignOutCloud()}
+                  disabled={cloudLoading}
+                  title="تسجيل الخروج"
+                  aria-label="تسجيل الخروج"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-slate-600 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-red-500/15 dark:hover:text-red-400 whitespace-nowrap"
+                >
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden md:inline">تسجيل الخروج</span>
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={canInstall ? handleInstallDesktop : () => setShowInstallModal(true)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
+                onClick={() => void handleSignInCloud()}
+                disabled={cloudLoading}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-xs font-semibold text-slate-800 shadow-sm transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
               >
-                <Download className="h-3.5 w-3.5 shrink-0" />
-                <span className="sm:hidden">تثبيت</span>
-                <span className="hidden sm:inline">تثبيت التطبيق</span>
+                <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                  />
+                </svg>
+                <span className="hidden lg:inline">
+                  {cloudLoading ? 'جارٍ الدخول...' : 'تسجيل الدخول بـ Google'}
+                </span>
+                <span className="lg:hidden">{cloudLoading ? '...' : 'Google'}</span>
               </button>
             )}
 
@@ -1479,95 +1669,143 @@ export default function App() {
                 </div>
               )}
 
-            {/* Smart Quick Add Bar */}
-            <QuickAddBar
-              ref={quickAddRef}
-              defaultCategory={selectedCategory}
-              defaultStarred={smartView === 'starred'}
-              onAdd={handleAddTask}
-              onEmptySubmit={() => {
-                showToast('اكتب نص المهمة أولاً', 'error');
-                quickAddRef.current?.focus();
-              }}
-            />
-
-            {/* View Switcher + Filter Controls */}
-            <div className="no-print flex flex-wrap items-center justify-between gap-3">
-              <div
-                className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl bg-slate-200/75 p-1 dark:bg-slate-800/80"
-                role="tablist"
-                aria-label="طريقة العرض"
-              >
-                {(
-                  [
-                    { id: 'table', label: 'جدول', icon: Table2 },
-                    { id: 'kanban', label: 'لوحة كانبان', icon: Columns3 },
-                    { id: 'timeline', label: 'الجدول الزمني', icon: Clock },
-                    { id: 'analytics', label: 'التحليلات', icon: BarChart3 },
-                  ] as const
-                ).map((mode) => {
-                  const Icon = mode.icon;
-                  const active = viewMode === mode.id;
-                  return (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setViewMode(mode.id)}
-                      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100'
-                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                      {mode.label}
-                    </button>
-                  );
-                })}
+            {/* Prominent One-Click PWA Install Card (hidden once installed or on install page) */}
+            {!isInstalled && viewMode !== 'install' && (
+              <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200/80 bg-gradient-to-l from-blue-50 via-indigo-50 to-violet-50 px-4 py-3.5 shadow-sm dark:border-indigo-500/30 dark:from-blue-500/10 dark:via-indigo-500/10 dark:to-violet-500/10">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/25">
+                    <Smartphone className="h-5 w-5" strokeWidth={2} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-bold text-slate-900 dark:text-slate-100">
+                      استخدم Touzani كتطبيق مستقل على جهازك
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      يعمل بضغطة واحدة على أندرويد وآيفون وويندوز — بدون متاجر وحتى بدون إنترنت.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleInstallClick}
+                    className="group inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-l from-blue-600 via-indigo-600 to-violet-600 px-5 py-2 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-indigo-500/40 active:translate-y-0 whitespace-nowrap"
+                  >
+                    <Download className="h-4 w-4 shrink-0 motion-safe:animate-bounce" />
+                    حمّل التطبيق
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('install')}
+                    className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-indigo-200 bg-white/90 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-white dark:border-indigo-500/30 dark:bg-slate-900/70 dark:text-indigo-300 dark:hover:bg-slate-900 whitespace-nowrap"
+                  >
+                    طريقة التثبيت
+                  </button>
+                </div>
               </div>
+            )}
 
-              {viewMode !== 'analytics' && (
-                <div className="flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-none">
-                  <div className="relative flex-1 sm:w-52 sm:flex-none">
-                    <Search className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="تصفية سريعة..."
-                      aria-label="تصفية المهام"
-                      className="min-h-[36px] w-full rounded-lg border border-slate-200 bg-white pr-8 pl-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery('')}
-                        aria-label="مسح البحث"
-                        className="absolute top-1/2 left-1.5 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
+            {/* Smart Quick Add Bar & View Switcher (hidden on install guide page) */}
+            {viewMode !== 'install' && (
+              <>
+                <QuickAddBar
+                  ref={quickAddRef}
+                  defaultCategory={selectedCategory}
+                  defaultStarred={smartView === 'starred'}
+                  onAdd={handleAddTask}
+                  onEmptySubmit={() => {
+                    showToast('اكتب نص المهمة أولاً', 'error');
+                    quickAddRef.current?.focus();
+                  }}
+                />
+
+                {/* View Switcher + Filter Controls */}
+                <div className="no-print flex flex-wrap items-center justify-between gap-3">
+                  <div
+                    className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl bg-slate-200/75 p-1 dark:bg-slate-800/80"
+                    role="tablist"
+                    aria-label="طريقة العرض"
+                  >
+                    {(
+                      [
+                        { id: 'table', label: 'جدول', icon: Table2 },
+                        { id: 'kanban', label: 'لوحة كانبان', icon: Columns3 },
+                        { id: 'timeline', label: 'الجدول الزمني', icon: Clock },
+                        { id: 'analytics', label: 'التحليلات', icon: BarChart3 },
+                      ] as const
+                    ).map((mode) => {
+                      const Icon = mode.icon;
+                      const active = viewMode === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setViewMode(mode.id)}
+                          className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100'
+                              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                          {mode.label}
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortOption)}
-                    aria-label="ترتيب المهام"
-                    className="min-h-[36px] rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                  >
-                    <option value="created">الأحدث أولاً</option>
-                    <option value="priority">حسب الأولوية</option>
-                    <option value="time">حسب وقت المنبه</option>
-                  </select>
+                  {viewMode !== 'analytics' && (
+                    <div className="flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-none">
+                      <div className="relative flex-1 sm:w-52 sm:flex-none">
+                        <Search className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="تصفية سريعة..."
+                          aria-label="تصفية المهام"
+                          className="min-h-[36px] w-full rounded-lg border border-slate-200 bg-white pr-8 pl-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            aria-label="مسح البحث"
+                            className="absolute top-1/2 left-1.5 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      <select
+                        value={sortBy}
+                        onChange={(e) => setSortBy(e.target.value as SortOption)}
+                        aria-label="ترتيب المهام"
+                        className="min-h-[36px] rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        <option value="created">الأحدث أولاً</option>
+                        <option value="priority">حسب الأولوية</option>
+                        <option value="time">حسب وقت المنبه</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
 
             {/* Active Workspace View */}
-            {viewMode === 'analytics' ? (
+            {viewMode === 'install' ? (
+              <InstallPageView
+                isInstalled={isInstalled}
+                canInstall={canInstall}
+                platform={platform}
+                onInstall={handleInstallClick}
+                onBack={() => setViewMode('table')}
+              />
+            ) : viewMode === 'analytics' ? (
               <AnalyticsView
                 tasks={tasks}
                 selectedCategory={selectedCategory}
@@ -1691,6 +1929,7 @@ export default function App() {
         onSelectSmartView={(view) => {
           setSmartView(view);
           setSelectedCategory(null);
+          if (viewMode === 'install') setViewMode('table');
         }}
         onSelectViewMode={setViewMode}
         onToggleTheme={handleToggleTheme}
@@ -1722,9 +1961,10 @@ export default function App() {
           onClick={() => {
             setSmartView('today');
             setSelectedCategory(null);
+            if (viewMode === 'install') setViewMode('table');
           }}
           className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-            smartView === 'today' && !selectedCategory
+            smartView === 'today' && !selectedCategory && viewMode !== 'install'
               ? 'text-emerald-700 dark:text-emerald-400'
               : 'text-slate-500 dark:text-slate-400'
           }`}
@@ -1737,9 +1977,10 @@ export default function App() {
           onClick={() => {
             setSmartView('scheduled');
             setSelectedCategory(null);
+            if (viewMode === 'install') setViewMode('table');
           }}
           className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-            smartView === 'scheduled' && !selectedCategory
+            smartView === 'scheduled' && !selectedCategory && viewMode !== 'install'
               ? 'text-emerald-700 dark:text-emerald-400'
               : 'text-slate-500 dark:text-slate-400'
           }`}
@@ -1772,13 +2013,21 @@ export default function App() {
         </button>
       </nav>
 
-      {/* Multi-Platform Install Guide Modal (Windows, Android, iPhone) */}
+      {/* Multi-Platform Install Guide Modal (Android, iPhone, Windows, Mac) */}
       <InstallModal
         isOpen={showInstallModal}
         onClose={() => setShowInstallModal(false)}
         defaultPlatform={platform}
         canInstallNative={canInstall}
+        isInstalled={isInstalled}
         onNativeInstall={() => void handleInstallDesktop()}
+      />
+
+      {/* First-Visit Notification & Background Permission Modal (3s delay) */}
+      <NotificationPermissionModal
+        isOpen={showBgNotifModal}
+        onAllow={() => void handleAllowBgNotifications()}
+        onLater={handleDismissBgNotifications}
       />
 
       {/* App Settings Modal (Notifications Toggle, Sound, Updates, Install) */}
@@ -1806,9 +2055,7 @@ export default function App() {
         onCheckUpdate={() => void handleCheckUpdatesManual()}
         onApplyUpdate={() => void applyUpdate()}
         showInstallAction={shouldShowInstallButton}
-        onOpenInstall={() =>
-          canInstall ? void handleInstallDesktop() : setShowInstallModal(true)
-        }
+        onOpenInstall={handleInstallClick}
         onCopySupport={() => {
           if (navigator.clipboard?.writeText) {
             void navigator.clipboard.writeText(SUPPORT_PHONE).then(

@@ -5,20 +5,40 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-export type InstallPlatform = 'windows' | 'android' | 'ios';
+export type InstallPlatform = 'android' | 'ios' | 'windows' | 'mac';
 
 function detectPlatform(): InstallPlatform {
   if (typeof navigator === 'undefined') {
     return 'windows';
   }
   const ua = navigator.userAgent.toLowerCase();
-  if (/iphone|ipad|ipod/.test(ua)) {
+  const isIPadOS =
+    navigator.platform === 'MacIntel' &&
+    typeof navigator.maxTouchPoints === 'number' &&
+    navigator.maxTouchPoints > 1;
+  if (/iphone|ipad|ipod/.test(ua) || isIPadOS) {
     return 'ios';
   }
   if (/android/.test(ua)) {
     return 'android';
   }
+  if (/macintosh|mac os x/.test(ua)) {
+    return 'mac';
+  }
   return 'windows';
+}
+
+export function getPlatformLabel(platform: InstallPlatform): string {
+  switch (platform) {
+    case 'android':
+      return 'Android';
+    case 'ios':
+      return 'iPhone';
+    case 'mac':
+      return 'Mac';
+    default:
+      return 'Windows';
+  }
 }
 
 export function useDesktopInstall() {

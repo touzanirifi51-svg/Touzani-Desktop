@@ -3,7 +3,7 @@ export type TaskStatus = 'todo' | 'in_progress' | 'done';
 export type TaskCategory = 'work' | 'personal' | 'study' | 'health' | 'finance';
 
 export type SmartView = 'today' | 'scheduled' | 'starred' | 'completed' | 'all';
-export type ViewMode = 'table' | 'kanban' | 'timeline' | 'analytics';
+export type ViewMode = 'table' | 'kanban' | 'timeline' | 'analytics' | 'install';
 export type DockTab = 'focus' | 'notes' | 'inspector';
 export type PomodoroMode = 'focus' | 'short_break' | 'long_break';
 export type AlarmSound = 'gentle' | 'classic' | 'digital';
