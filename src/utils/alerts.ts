@@ -175,7 +175,7 @@ export function showDesktopNotification(
     return;
   }
 
-  const options: NotificationOptions & { renotify?: boolean } = {
+  const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
     body,
     dir: 'rtl',
     lang: 'ar',
@@ -184,6 +184,8 @@ export function showDesktopNotification(
     requireInteraction: true,
     tag: tag ?? `touzani-${Date.now()}`,
     renotify: true,
+    vibrate: [200, 100, 200],
+    data: { url: '/' },
   };
 
   if ('serviceWorker' in navigator) {

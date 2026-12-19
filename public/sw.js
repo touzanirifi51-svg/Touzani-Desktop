@@ -17,8 +17,29 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (!event.data) {
+    return;
+  }
+  if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+  if (event.data.type === 'SHOW_NOTIFICATION' && self.registration?.showNotification) {
+    const { title, body, tag, url } = event.data;
+    event.waitUntil(
+      self.registration.showNotification(title || 'Touzani', {
+        body: body || 'لديك تذكير بمهمة الآن.',
+        dir: 'rtl',
+        lang: 'ar',
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        tag: tag || `touzani-${Date.now()}`,
+        requireInteraction: true,
+        renotify: true,
+        vibrate: [200, 100, 200],
+        data: { url: url || '/' },
+      }),
+    );
   }
 });
 

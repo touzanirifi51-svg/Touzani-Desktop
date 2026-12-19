@@ -6,6 +6,7 @@ import {
   BellOff,
   BellRing,
   CalendarClock,
+  CheckCircle2,
   ClipboardList,
   Clock,
   Columns3,
@@ -1793,15 +1794,37 @@ export default function App() {
             <button
               type="button"
               onClick={handleInstallClick}
-              title={isInstalled ? 'التطبيق مثبت بالفعل على جهازك' : 'تحميل وتثبيت التطبيق'}
-              style={{
-                background: `linear-gradient(to left, ${siteConfig.secondaryColor}, ${siteConfig.primaryColor})`,
-              }}
-              className="group inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-1.5 text-xs font-bold text-white shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 whitespace-nowrap"
+              title={
+                isInstalled
+                  ? 'التطبيق مثبت بالفعل ويعمل كتطبيق مستقل'
+                  : 'تحميل التطبيق وتثبيته على جهازك'
+              }
+              style={
+                isInstalled
+                  ? undefined
+                  : {
+                      background: `linear-gradient(to left, ${siteConfig.secondaryColor}, ${siteConfig.primaryColor})`,
+                    }
+              }
+              className={
+                isInstalled
+                  ? 'inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 shadow-sm transition-colors hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25 whitespace-nowrap'
+                  : 'group inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 sm:px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-emerald-600/20 ring-1 ring-white/25 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 whitespace-nowrap'
+              }
             >
-              <Download className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-hover:translate-y-0.5" />
-              <span className="sm:hidden">حمّل</span>
-              <span className="hidden sm:inline">حمّل التطبيق</span>
+              {isInstalled ? (
+                <>
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span className="sm:hidden">مثبت</span>
+                  <span className="hidden sm:inline">التطبيق مثبت</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:translate-y-0.5" />
+                  <span className="sm:hidden">تحميل</span>
+                  <span className="hidden sm:inline">تحميل التطبيق</span>
+                </>
+              )}
             </button>
 
             {/* Google Auth Sign-In / User Profile & Sign-Out */}
@@ -2102,7 +2125,7 @@ export default function App() {
                       استخدم Touzani كتطبيق مستقل على جهازك
                     </p>
                     <p className="text-xs text-slate-600 dark:text-slate-300">
-                      يعمل بضغطة واحدة على أندرويد وآيفون وويندوز — بدون متاجر وحتى بدون إنترنت.
+                      يعمل بضغطة واحدة على Android و Windows و Mac و iPhone — كتطبيق مستقل وحتى بدون إنترنت.
                     </p>
                   </div>
                 </div>
@@ -2113,7 +2136,7 @@ export default function App() {
                     className="group inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-l from-blue-600 via-indigo-600 to-violet-600 px-5 py-2 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-indigo-500/40 active:translate-y-0 whitespace-nowrap"
                   >
                     <Download className="h-4 w-4 shrink-0 motion-safe:animate-bounce" />
-                    حمّل التطبيق
+                    تحميل التطبيق
                   </button>
                   <button
                     type="button"
@@ -2442,6 +2465,9 @@ export default function App() {
         canInstallNative={canInstall}
         isInstalled={isInstalled}
         onNativeInstall={() => void handleInstallDesktop()}
+        notificationsEnabled={notificationsEnabled}
+        notifState={notifState}
+        onEnableNotifications={() => void handleToggleNotifications(true)}
       />
 
       {/* First-Visit Notification & Background Permission Modal (3s delay) */}
