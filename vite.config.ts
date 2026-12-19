@@ -71,6 +71,7 @@ export default defineConfig(() => {
     build: {
       chunkSizeWarningLimit: 900,
       rolldownOptions: {
+        external: [],
         output: {
           manualChunks(id: string) {
             if (id.includes('node_modules/firebase')) {
