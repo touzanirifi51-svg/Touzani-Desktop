@@ -118,10 +118,11 @@ export type NotifState = 'granted' | 'denied' | 'default' | 'unsupported';
 
 // Public VAPID key (client-safe applicationServerKey) for Web Push subscription
 export const VAPID_PUBLIC_KEY =
-  'BOlj8KUmM3MNN2sNdhPOrXmd7GdCjPwFCvO7U8IDimkHbvnNT5oDFZ4mdLaQXG06L3lEdIok6qFkqQhfd8d3zBg';
+  'BLryz8rZqLLz3eGEWY3ojMzUsy6QFDAca1ymiqilEmXy9DVhQivmvp0L1wgkYzDE977zEW0zByfABOM_AUJn2hk';
 
 const NOTIF_ENABLED_KEY = 'Touzani_NotificationsEnabled_v1';
 const PUSH_SUBSCRIPTION_KEY = 'Touzani_PushSubscription_v1';
+const PUSH_VAPID_KEY_CACHE = 'Touzani_PushVapidKey_v1';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -140,6 +141,10 @@ export function getStoredPushSubscription(): PushSubscriptionJSON | null {
     return null;
   }
   try {
+    const cachedKey = window.localStorage.getItem(PUSH_VAPID_KEY_CACHE);
+    if (cachedKey && cachedKey !== VAPID_PUBLIC_KEY) {
+      return null;
+    }
     const raw = window.localStorage.getItem(PUSH_SUBSCRIPTION_KEY);
     return raw ? (JSON.parse(raw) as PushSubscriptionJSON) : null;
   } catch {
@@ -165,6 +170,12 @@ export async function ensureWebPushSubscription(): Promise<PushSubscriptionJSON 
     }
 
     let subscription = await registration.pushManager.getSubscription();
+    const cachedKey = window.localStorage.getItem(PUSH_VAPID_KEY_CACHE);
+    if (subscription && cachedKey !== VAPID_PUBLIC_KEY) {
+      await subscription.unsubscribe().catch(() => undefined);
+      subscription = null;
+    }
+
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
@@ -175,6 +186,7 @@ export async function ensureWebPushSubscription(): Promise<PushSubscriptionJSON 
     const json = subscription.toJSON();
     try {
       window.localStorage.setItem(PUSH_SUBSCRIPTION_KEY, JSON.stringify(json));
+      window.localStorage.setItem(PUSH_VAPID_KEY_CACHE, VAPID_PUBLIC_KEY);
     } catch {
       // Ignore storage errors safely.
     }

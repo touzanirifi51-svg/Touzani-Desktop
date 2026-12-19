@@ -8,7 +8,7 @@ import process from 'node:process';
 
 const VAPID_PUBLIC_KEY =
   process.env.VAPID_PUBLIC_KEY ||
-  'BOlj8KUmM3MNN2sNdhPOrXmd7GdCjPwFCvO7U8IDimkHbvnNT5oDFZ4mdLaQXG06L3lEdIok6qFkqQhfd8d3zBg';
+  'BLryz8rZqLLz3eGEWY3ojMzUsy6QFDAca1ymiqilEmXy9DVhQivmvp0L1wgkYzDE977zEW0zByfABOM_AUJn2hk';
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:touzanirifi51@gmail.com';
 
