@@ -4,9 +4,15 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+const BUILD_VERSION =
+  process.env.TOUZANI_BUILD_VERSION || new Date().toISOString().replace(/[:.]/g, '-');
+
 export default defineConfig(() => {
   return {
     base: process.env.TOUZANI_ELECTRON === '1' ? './' : '/',
+    define: {
+      __TOUZANI_APP_VERSION__: JSON.stringify(BUILD_VERSION),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -26,6 +32,40 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+        },
+      },
+      // Stamps Service Worker and version.json on every production build so
+      // browsers reliably detect new deployments and prompt users to update.
+      {
+        name: 'touzani-pwa-version-stamp',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          if (!fs.existsSync(distDir)) {
+            return;
+          }
+          const swPath = path.join(distDir, 'sw.js');
+          if (fs.existsSync(swPath)) {
+            const rawSw = fs.readFileSync(swPath, 'utf8');
+            const stamped = rawSw.replace(/__TOUZANI_BUILD_VERSION__/g, BUILD_VERSION);
+            fs.writeFileSync(swPath, stamped, 'utf8');
+          }
+          const versionJsonPath = path.join(distDir, 'version.json');
+          fs.writeFileSync(
+            versionJsonPath,
+            JSON.stringify(
+              {
+                version: BUILD_VERSION,
+                builtAt: new Date().toISOString(),
+              },
+              null,
+              2,
+            ),
+            'utf8',
+          );
         },
       },
     ],

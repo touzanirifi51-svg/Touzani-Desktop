@@ -1,4 +1,5 @@
-const CACHE_NAME = 'touzani-desktop-v3';
+const SW_VERSION = '__TOUZANI_BUILD_VERSION__';
+const CACHE_NAME = `touzani-desktop-${SW_VERSION}`;
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -11,11 +12,14 @@ const PRECACHE_URLS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
-      .then(() => self.skipWaiting()),
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)),
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -24,7 +28,9 @@ self.addEventListener('activate', (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)),
+          keys
+            .filter((key) => key.startsWith('touzani-desktop-') && key !== CACHE_NAME)
+            .map((key) => caches.delete(key)),
         ),
       )
       .then(() => self.clients.claim()),
@@ -32,7 +38,11 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  let payload = { title: 'Touzani', body: 'لديك تذكير بمهمة الآن.' };
+  let payload = {
+    title: 'Touzani',
+    body: 'لديك تذكير بمهمة الآن.',
+    tag: `touzani-push-${Date.now()}`,
+  };
   try {
     if (event.data) {
       payload = { ...payload, ...event.data.json() };
@@ -49,7 +59,9 @@ self.addEventListener('push', (event) => {
       lang: 'ar',
       icon: '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
+      tag: payload.tag,
       requireInteraction: true,
+      renotify: true,
     }),
   );
 });
@@ -80,6 +92,15 @@ self.addEventListener('fetch', (event) => {
   }
 
   const url = new URL(request.url);
+
+  // Never cache version.json or sw.js so updates are always detected immediately
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname === '/version.json' || url.pathname === '/sw.js')
+  ) {
+    return;
+  }
+
   if (url.origin !== self.location.origin) {
     if (
       url.hostname === 'fonts.googleapis.com' ||

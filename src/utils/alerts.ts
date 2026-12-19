@@ -116,6 +116,31 @@ export function playFocusCompleteChime(): void {
 
 export type NotifState = 'granted' | 'denied' | 'default' | 'unsupported';
 
+const NOTIF_ENABLED_KEY = 'Touzani_NotificationsEnabled_v1';
+
+export function loadNotificationsEnabled(): boolean {
+  if (typeof window === 'undefined') {
+    return true;
+  }
+  try {
+    const saved = window.localStorage.getItem(NOTIF_ENABLED_KEY);
+    if (saved === '0') {
+      return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function saveNotificationsEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(NOTIF_ENABLED_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage errors safely.
+  }
+}
+
 export function getNotificationState(): NotifState {
   if (typeof window === 'undefined') {
     return 'unsupported';
@@ -146,8 +171,16 @@ export async function requestDesktopNotificationPermission(): Promise<NotifState
   }
 }
 
-export function showDesktopNotification(title: string, body: string, tag?: string): void {
+export function showDesktopNotification(
+  title: string,
+  body: string,
+  tag?: string,
+  ignoreToggle = false,
+): void {
   if (typeof window === 'undefined') {
+    return;
+  }
+  if (!ignoreToggle && !loadNotificationsEnabled()) {
     return;
   }
   if (window.touzaniDesktop?.isDesktop) {

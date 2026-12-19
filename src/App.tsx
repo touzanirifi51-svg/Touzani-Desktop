@@ -13,19 +13,24 @@ import {
   Menu,
   PanelLeft,
   Plus,
+  RefreshCw,
   Search,
+  Settings,
   SunMedium,
   Table2,
   Timer,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import { AlarmModal } from './components/AlarmModal';
 import { AnalyticsView } from './components/AnalyticsView';
 import { CommandPalette } from './components/CommandPalette';
+import { InstallModal } from './components/InstallModal';
 import { KanbanView } from './components/KanbanView';
 import { QuickAddBar } from './components/QuickAddBar';
 import { RightDock } from './components/RightDock';
+import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { TaskTableView } from './components/TaskTableView';
 import { TimelineView } from './components/TimelineView';
@@ -37,7 +42,9 @@ import {
   SMART_VIEW_META,
   SUPPORT_PHONE,
 } from './constants';
+import { useAppUpdater } from './hooks/useAppUpdater';
 import { useDesktopInstall } from './hooks/useDesktopInstall';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
 import type {
   AlarmSound,
   DockTab,
@@ -57,9 +64,11 @@ import type {
 import {
   type NotifState,
   getNotificationState,
+  loadNotificationsEnabled,
   playAlarmChime,
   playFocusCompleteChime,
   requestDesktopNotificationPermission,
+  saveNotificationsEnabled,
   showDesktopNotification,
 } from './utils/alerts';
 import {
@@ -116,6 +125,9 @@ export default function App() {
 
   const [now, setNow] = useState<Date>(() => new Date());
   const [notifState, setNotifState] = useState<NotifState>(() => getNotificationState());
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() =>
+    loadNotificationsEnabled(),
+  );
   const [notifBannerDismissed, setNotifBannerDismissed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('Touzani_NotifBannerDismissed_v1') === '1';
@@ -126,6 +138,7 @@ export default function App() {
   const [desktopSettings, setDesktopSettings] = useState<TouzaniDesktopSettings | null>(null);
   const [alarmQueue, setAlarmQueue] = useState<string[]>([]);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Pomodoro state
   const [pomodoroMode, setPomodoroMode] = useState<PomodoroMode>('focus');
@@ -135,8 +148,26 @@ export default function App() {
   const [pomodoroRunning, setPomodoroRunning] = useState(false);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
 
-  const { canInstall, canShowIOSGuide, install } = useDesktopInstall();
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const { canInstall, shouldShowInstallButton, platform, install } = useDesktopInstall();
+  const [showInstallModal, setShowInstallModal] = useState(false);
+  const isOnline = useOnlineStatus();
+
+  const handleUpdateDetected = useCallback(() => {
+    showDesktopNotification(
+      'Touzani — يوجد تحديث جديد',
+      'اضغط لتحديث التطبيق إلى أحدث نسخة.',
+      'touzani-update',
+    );
+  }, []);
+
+  const {
+    updateAvailable,
+    hasPendingUpdate,
+    checking: checkingUpdate,
+    applyUpdate,
+    dismissUpdate,
+    checkForUpdates,
+  } = useAppUpdater({ onUpdateAvailable: handleUpdateDetected });
 
   // Firebase Cloud Sync state (optional — offline localStorage always works)
   const [cloudUser, setCloudUser] = useState<User | null>(null);
@@ -1052,39 +1083,72 @@ export default function App() {
     [showToast, syncTaskUpdate],
   );
 
-  const handleNotificationClick = async () => {
+  const handleToggleNotifications = async (next: boolean) => {
+    if (!next) {
+      setNotificationsEnabled(false);
+      saveNotificationsEnabled(false);
+      showToast('تم إيقاف الإشعارات', 'info');
+      return;
+    }
+
     const current = getNotificationState();
     setNotifState(current);
 
     if (current === 'unsupported') {
-      showToast('المتصفح لا يدعم إشعارات سطح المكتب — سيعمل الصوت الداخلي', 'info');
-      return;
-    }
-
-    if (current === 'granted') {
-      playAlarmChime(alarmSound);
-      showDesktopNotification('Touzani Desktop', 'الإشعارات مفعّلة وتعمل بنجاح.');
-      showToast('تم إرسال إشعار تجريبي', 'success');
+      showToast('المتصفح الحالي لا يدعم إشعارات سطح المكتب — سيعمل الصوت الداخلي', 'info');
       return;
     }
 
     if (current === 'denied') {
-      showToast('الإشعارات محظورة من إعدادات المتصفح', 'error');
+      showToast('الإشعارات محظورة من إعدادات المتصفح — اسمح بها من أيقونة القفل بجانب الرابط', 'error', undefined, 5500);
+      return;
+    }
+
+    if (current === 'granted') {
+      setNotificationsEnabled(true);
+      saveNotificationsEnabled(true);
+      showToast('تم تشغيل الإشعارات بنجاح', 'success');
       return;
     }
 
     const permission = await requestDesktopNotificationPermission();
     setNotifState(permission);
     if (permission === 'granted') {
+      setNotificationsEnabled(true);
+      saveNotificationsEnabled(true);
       playAlarmChime(alarmSound);
       showDesktopNotification(
-        'Touzani Desktop',
-        'تم تفعيل الإشعارات. أبقِ التطبيق مفتوحاً أو مصغّراً ليعمل المنبه.',
+        'Touzani',
+        'تم تفعيل الإشعارات بنجاح لتنبيهات المهام والتحديثات.',
         'touzani-enabled',
+        true,
       );
-      showToast('تم تفعيل الإشعارات (أبقِ التطبيق مفتوحاً أو مصغّراً ليعمل المنبه)', 'success', undefined, 5500);
+      showToast('تم تفعيل الإشعارات بنجاح', 'success');
     } else {
-      showToast('تم رفض الإشعارات — سيعمل التنبيه الداخلي والصوتي فقط', 'info');
+      setNotificationsEnabled(false);
+      saveNotificationsEnabled(false);
+      showToast('لم يتم منح إذن الإشعارات من المتصفح', 'info');
+    }
+  };
+
+  const handleNotificationClick = async () => {
+    if (notificationsEnabled && notifState === 'granted') {
+      playAlarmChime(alarmSound);
+      showDesktopNotification('Touzani', 'الإشعارات مفعّلة وتعمل بنجاح.', 'touzani-test', true);
+      showToast('تم إرسال إشعار تجريبي', 'success');
+      return;
+    }
+    await handleToggleNotifications(true);
+  };
+
+  const handleCheckUpdatesManual = async () => {
+    const result = await checkForUpdates(true);
+    if (result === 'update') {
+      showToast('يوجد تحديث جديد جاهز — اضغط «تحديث الآن»', 'success');
+    } else if (result === 'latest') {
+      showToast('أنت تستخدم أحدث نسخة من التطبيق', 'info');
+    } else {
+      showToast('فحص التحديثات يعمل على النسخة المنشورة من الموقع', 'info');
     }
   };
 
@@ -1256,14 +1320,15 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {(canInstall || canShowIOSGuide) && (
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {shouldShowInstallButton && (
               <button
                 type="button"
-                onClick={canInstall ? handleInstallDesktop : () => setShowIOSGuide(true)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 whitespace-nowrap"
+                onClick={canInstall ? handleInstallDesktop : () => setShowInstallModal(true)}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
               >
-                <Download className="h-3.5 w-3.5" />
+                <Download className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden">تثبيت</span>
                 <span className="hidden sm:inline">تثبيت التطبيق</span>
               </button>
             )}
@@ -1272,21 +1337,36 @@ export default function App() {
               type="button"
               onClick={handleNotificationClick}
               title={
-                notifState === 'granted'
+                notificationsEnabled && notifState === 'granted'
                   ? 'الإشعارات مفعّلة (اضغط لتجربة التنبيه)'
-                  : 'تفعيل إشعارات سطح المكتب'
+                  : 'تفعيل الإشعارات'
               }
               aria-label="إشعارات سطح المكتب"
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
-                notifState === 'granted'
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                notificationsEnabled && notifState === 'granted'
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
               }`}
             >
               <NotifIcon className="h-4 w-4 shrink-0" strokeWidth={2} />
               <span className="hidden md:inline">
-                {notifState === 'granted' ? 'الإشعارات مفعّلة' : 'تفعيل الإشعارات'}
+                {notificationsEnabled && notifState === 'granted'
+                  ? 'الإشعارات مفعّلة'
+                  : 'تفعيل الإشعارات'}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              title="الإعدادات"
+              aria-label="الإعدادات"
+              className="relative inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap"
+            >
+              <Settings className="h-4 w-4 shrink-0" strokeWidth={2} />
+              {hasPendingUpdate && (
+                <span className="absolute -top-1 -left-1 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />
+              )}
             </button>
 
             <button
@@ -1294,7 +1374,7 @@ export default function App() {
               onClick={() => setDockOpen((open) => !open)}
               title={dockOpen ? 'إخفاء اللوحة الجانبية' : 'إظهار مؤقت التركيز والملاحظات'}
               aria-label="اللوحة الجانبية"
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
                 dockOpen
                   ? 'border-slate-300 bg-slate-100 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
@@ -1334,6 +1414,41 @@ export default function App() {
           </div>
 
           <div className="mx-auto max-w-[1080px] space-y-4">
+            {/* Automatic Update Banner */}
+            {updateAvailable && (
+              <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 shadow-sm dark:border-emerald-500/40 dark:bg-emerald-500/15">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                    <RefreshCw className="h-4.5 w-4.5" strokeWidth={2.2} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100">
+                      يوجد تحديث جديد، هل تريد التحديث؟
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      اضغط على «تحديث الآن» لتحميل أحدث نسخة من Touzani تلقائياً.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void applyUpdate()}
+                    className="inline-flex min-h-[36px] items-center justify-center rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 whitespace-nowrap"
+                  >
+                    تحديث الآن
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissUpdate}
+                    className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap"
+                  >
+                    لاحقاً
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Real Background Permission Prompt (Windows Electron App only) */}
             {window.touzaniDesktop?.isDesktop &&
               desktopSettings &&
@@ -1718,35 +1833,74 @@ export default function App() {
         </button>
       </nav>
 
-      {/* iPhone / iPad Safari Install Guide Modal */}
-      {showIOSGuide && (
+      {/* Multi-Platform Install Guide Modal (Windows, Android, iPhone) */}
+      <InstallModal
+        isOpen={showInstallModal}
+        onClose={() => setShowInstallModal(false)}
+        defaultPlatform={platform}
+        canInstallNative={canInstall}
+        onNativeInstall={() => void handleInstallDesktop()}
+      />
+
+      {/* App Settings Modal (Notifications Toggle, Sound, Updates, Install) */}
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        notificationsEnabled={notificationsEnabled}
+        notifState={notifState}
+        onToggleNotifications={(next) => void handleToggleNotifications(next)}
+        onTestNotification={() => {
+          playAlarmChime(alarmSound);
+          showDesktopNotification(
+            'Touzani',
+            'إشعار تجريبي — التنبيهات تعمل بنجاح.',
+            'touzani-test',
+            true,
+          );
+          showToast('تم إرسال إشعار تجريبي', 'success');
+        }}
+        alarmSound={alarmSound}
+        onChangeAlarmSound={handleChangeAlarmSound}
+        onPreviewSound={(sound) => playAlarmChime(sound)}
+        desktopSettings={desktopSettings}
+        onToggleDesktopBackground={async (enabled) => {
+          if (!window.touzaniDesktop) return;
+          const updated = await window.touzaniDesktop.setBackgroundMode(enabled);
+          setDesktopSettings(updated);
+        }}
+        onToggleDesktopAutoStart={async (enabled) => {
+          if (!window.touzaniDesktop) return;
+          const updated = await window.touzaniDesktop.setAutoStart(enabled);
+          setDesktopSettings(updated);
+        }}
+        checkingUpdate={checkingUpdate}
+        hasPendingUpdate={hasPendingUpdate}
+        onCheckUpdate={() => void handleCheckUpdatesManual()}
+        onApplyUpdate={() => void applyUpdate()}
+        showInstallAction={shouldShowInstallButton}
+        onOpenInstall={() =>
+          canInstall ? void handleInstallDesktop() : setShowInstallModal(true)
+        }
+        onCopySupport={() => {
+          if (navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(SUPPORT_PHONE).then(
+              () => showToast(`تم نسخ رقم الدعم: ${SUPPORT_PHONE}`, 'success'),
+              () => showToast(`رقم الدعم والاستفسار: ${SUPPORT_PHONE}`, 'info'),
+            );
+          } else {
+            showToast(`رقم الدعم والاستفسار: ${SUPPORT_PHONE}`, 'info');
+          }
+        }}
+      />
+
+      {/* Offline Connectivity Indicator */}
+      {!isOnline && (
         <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
-          onClick={() => setShowIOSGuide(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="تثبيت التطبيق على iPhone"
+          role="status"
+          className="no-print fixed bottom-[72px] left-4 z-40 flex items-center gap-2 rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-lg lg:bottom-5"
         >
-          <div
-            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-right shadow-2xl dark:border-slate-700 dark:bg-slate-900"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              تثبيت Touzani على الهاتف
-            </h2>
-            <ol className="mt-3 space-y-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              <li>1. اضغط على زر <strong>المشاركة (Share)</strong> أسفل متصفح Safari.</li>
-              <li>2. اختر <strong>إضافة إلى الشاشة الرئيسية (Add to Home Screen)</strong>.</li>
-              <li>3. افتح التطبيق من أيقونة <strong>T.M</strong> على شاشتك الرئيسية.</li>
-            </ol>
-            <button
-              type="button"
-              onClick={() => setShowIOSGuide(false)}
-              className="mt-5 w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-            >
-              حسناً
-            </button>
-          </div>
+          <WifiOff className="h-3.5 w-3.5 shrink-0" />
+          وضع عدم الاتصال — بياناتك محفوظة محلياً
         </div>
       )}
 

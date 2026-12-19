@@ -5,19 +5,34 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+export type InstallPlatform = 'windows' | 'android' | 'ios';
+
+function detectPlatform(): InstallPlatform {
+  if (typeof navigator === 'undefined') {
+    return 'windows';
+  }
+  const ua = navigator.userAgent.toLowerCase();
+  if (/iphone|ipad|ipod/.test(ua)) {
+    return 'ios';
+  }
+  if (/android/.test(ua)) {
+    return 'android';
+  }
+  return 'windows';
+}
+
 export function useDesktopInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
+  const [platform, setPlatform] = useState<InstallPlatform>('windows');
 
   useEffect(() => {
     const isStandalone =
+      Boolean(window.touzaniDesktop?.isDesktop) ||
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(isStandalone);
-
-    const ua = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(ua));
+    setPlatform(detectPlatform());
 
     const onBeforeInstall = (event: Event) => {
       event.preventDefault();
@@ -53,8 +68,10 @@ export function useDesktopInstall() {
 
   return {
     canInstall: Boolean(deferredPrompt) && !isInstalled,
-    canShowIOSGuide: isIOS && !isInstalled,
+    shouldShowInstallButton: !isInstalled && !window.touzaniDesktop?.isDesktop,
     isInstalled,
+    isIOS: platform === 'ios',
+    platform,
     install,
   };
 }

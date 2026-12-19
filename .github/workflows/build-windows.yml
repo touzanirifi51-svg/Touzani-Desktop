@@ -25,7 +25,7 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build web app for desktop
         env:
@@ -33,7 +33,7 @@ jobs:
         run: npm run build
 
       - name: Install Electron packager
-        run: npm install --no-save electron electron-builder
+        run: npm install --no-save --legacy-peer-deps electron electron-builder
 
       - name: Configure Electron build fields
         run: node electron/configure-build.cjs
