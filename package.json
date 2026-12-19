@@ -2,7 +2,35 @@
   "name": "react-example",
   "private": true,
   "version": "0.0.0",
+  "description": "Touzani Desktop",
+  "main": "electron/main.cjs",
   "type": "module",
+  "build": {
+    "appId": "com.touzani.desktop",
+    "productName": "Touzani Desktop",
+    "forceCodeSigning": false,
+    "npmRebuild": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false,
+      "artifactName": "Touzani-Desktop-Portable-${version}.exe"
+    }
+  },
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",

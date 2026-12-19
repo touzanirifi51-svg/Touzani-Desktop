@@ -1,29 +1,14 @@
-# دليل تحميل برنامج ويندوز المستقل Touzani Desktop (.exe)
+# دليل تحميل برنامج ويندوز المحمول Touzani Desktop (.exe)
 
-يعمل برنامج **Touzani Desktop** على ويندوز بشكل مستقل تماماً **بدون Chrome**:
+يعمل برنامج **Touzani Desktop** على ويندوز كملف محمول مستقل (**Portable `.exe`**) **بدون تثبيت معقد وبدون Chrome**:
 - عند الضغط على زر **`X`** لا يُغلق التطبيق، بل يختفي بجانب الساعة (**System Tray**) وتبقى الإشعارات والمنبه ومؤقت التركيز تعمل في الخلفية.
 - عند أول تشغيل على ويندوز يسألك التطبيق: **هل تسمح لـ Touzani بالبقاء قرب الساعة والتشغيل تلقائياً مع ويندوز؟**
 - بالضغط بزر الفأرة الأيمن على أيقونة **`T.M`** بجانب الساعة يمكنك فتح التطبيق أو إيقاف التشغيل التلقائي أو الخروج النهائي.
 
-## أسهل طريقة مجانية (بدون كتابة أي أوامر)
+## أسهل طريقة مجانية (GitHub Actions)
 
-1. اضغط على زر **GitHub** في المحادثة لرفع المشروع إلى حسابك المجاني على GitHub.
-2. فور الرفع، يبدأ **GitHub Actions** تلقائياً ببناء ملف التثبيت `.exe` لويندوز خلال حوالي 3 دقائق (بفضل الملف `.github/workflows/build-windows.yml`).
-3. افتح مستودعك على GitHub ثم اضغط على تبويب **Actions**.
-4. افتح آخر عملية باسم **Build Windows Desktop Installer (.exe)**.
-5. انزل إلى قسم **Artifacts** وحمّل الملف **`Touzani-Desktop-Windows-Installer`** (فك الضغط لتجد `Touzani-Desktop-Setup-0.0.0.exe`).
+1. اضغط على زر **GitHub** لرفع آخر تعديلات المشروع.
+2. افتح تبويب **Actions** ثم آخر عملية باسم **Build Windows Desktop (.exe)**.
+3. من قسم **Artifacts** حمّل **`Touzani-Desktop-Windows-Portable`** وفك الضغط لتجد **`Touzani-Desktop-Portable-0.0.0.exe`**.
 
-> ملاحظة: نسخة `.exe` تعمل محلياً وتدعم جميع المهام والمنبهات والإشعارات في الخلفية والتحليلات والنسخ الاحتياطي حتى بدون إنترنت. (تسجيل الدخول للمزامنة السحابية مخصّص حالياً للويب لأن نافذة `file://` في Electron غير مضافة لنطاقات Google Auth).
-
-## لبناء النسخة يدوياً على حاسوبك (اختياري)
-
-```bash
-npm install
-npm install --no-save electron electron-builder
-node electron/configure-build.cjs
-# على ويندوز PowerShell:
-$env:TOUZANI_ELECTRON="1"; npm run build
-npx electron-builder --win --publish never
-```
-
-سيتم إنشاء ملف التثبيت داخل مجلد `release/`.
+تم تعطيل التوقيع الرقمي (`Code Signing`) واستخدام الأيقونة الافتراضية وبناء نسخة `portable x64` حتى ينجح البناء في GitHub Actions بدون أخطاء.
