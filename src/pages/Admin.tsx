@@ -540,6 +540,40 @@ export default function AdminPage({
 
   const effectiveRegistered = Math.max(counters.registeredCount, users.length);
 
+  const handleExportAllDataJson = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      app: 'Touzani Master Control',
+      siteConfig,
+      counters: {
+        ...counters,
+        effectiveRegistered,
+      },
+      managedSites: sites,
+      users,
+      trashItems,
+      supportRequests,
+      broadcasts,
+    };
+    try {
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `touzani-control-backup-${today}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      onToast('تم تصدير بيانات الموقع والمستخدمين كملف JSON', 'success');
+    } catch {
+      onToast('تعذّر تصدير ملف JSON', 'error');
+    }
+  };
+
   return (
     <div className="flex min-h-[100dvh] bg-[#05080f] text-slate-100">
       {mobileMenuOpen && (
@@ -684,6 +718,15 @@ export default function AdminPage({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportAllDataJson}
+              title="تصدير بيانات الموقع والمستخدمين كملف JSON"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3 py-1.5 text-xs font-bold text-cyan-300 transition-colors hover:bg-cyan-500/20"
+            >
+              <Download className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">تصدير JSON</span>
+            </button>
             {isFirebaseAdmin ? (
               <span className="hidden items-center gap-1.5 font-mono text-[11px] font-semibold text-emerald-400 sm:inline-flex">
                 <ShieldCheck className="h-4 w-4" />
@@ -1080,6 +1123,23 @@ export default function AdminPage({
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
+                </section>
+
+                <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#1d2a42] bg-[#0b111d] p-5">
+                  <div>
+                    <h2 className="text-sm font-bold text-white">تصدير نسخة كاملة من البيانات (JSON)</h2>
+                    <p className="mt-1 text-xs text-slate-400">
+                      يتضمن إعدادات الموقع، الإحصائيات، قائمة المواقع، المستخدمين ({users.length})، سلة المحذوفات ({trashItems.length})، وطلبات الدعم ({supportRequests.length}).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportAllDataJson}
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-cyan-400"
+                  >
+                    <Download className="h-4 w-4 shrink-0" />
+                    تحميل ملف JSON
+                  </button>
                 </section>
               </>
             )}

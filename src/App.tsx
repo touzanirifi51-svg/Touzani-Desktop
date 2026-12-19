@@ -493,12 +493,69 @@ export default function App() {
     });
     const unsubRequests = subscribeToUserSupportRequests(cloudUser.uid, (requests) => {
       setUserSupportRequests(requests);
+
+      // Notify user immediately when admin resolves/rejects a request or sends a reply
+      const storageKey = `Touzani_SeenSupportReplies_${cloudUser.uid}`;
+      let seen: Record<string, string> = {};
+      try {
+        const raw = window.localStorage.getItem(storageKey);
+        if (raw) {
+          seen = JSON.parse(raw) as Record<string, string>;
+        }
+      } catch {
+        seen = {};
+      }
+
+      let updated = false;
+      for (const req of requests) {
+        const hasAdminAction = req.status !== 'pending' || Boolean(req.adminReply.trim());
+        const signature = `${req.status}:${req.adminReply.trim()}`;
+        if (hasAdminAction && seen[req.id] !== signature) {
+          seen[req.id] = signature;
+          updated = true;
+
+          const title =
+            req.status === 'resolved'
+              ? 'تم قبول طلبك واسترجاع المهمة'
+              : req.status === 'rejected'
+                ? 'تم الرد على طلب الدعم'
+                : 'رد جديد من إدارة Touzani';
+          const body = req.adminReply.trim()
+            ? req.adminReply.trim()
+            : req.taskText
+              ? `المهمة: ${req.taskText}`
+              : 'اضغط لعرض التفاصيل في قسم طلبات الدعم.';
+
+          showToast(
+            `${title} — ${body}`,
+            req.status === 'rejected' ? 'info' : 'success',
+            {
+              label: 'عرض',
+              onAction: () => {
+                setShowTrashSupportModal(true);
+                dismissToast();
+              },
+            },
+            7000,
+          );
+          playAlarmChime(alarmSoundRef.current);
+          showDesktopNotification(title, body, `touzani-support-${req.id}`, false);
+        }
+      }
+
+      if (updated) {
+        try {
+          window.localStorage.setItem(storageKey, JSON.stringify(seen));
+        } catch {
+          // Ignore storage errors.
+        }
+      }
     });
     return () => {
       unsubTrash();
       unsubRequests();
     };
-  }, [cloudUser]);
+  }, [cloudUser, dismissToast, showToast]);
 
   // Track unique session visits and PWA installs safely via atomic +1 counters
   useEffect(() => {
@@ -867,7 +924,7 @@ export default function App() {
     };
   }, []);
 
-  // Notify once on startup if any task scheduled for today already passed while the app was closed
+  // Smart daily summary notification (once per day) + missed tasks alert on startup
   const checkedMissedRef = useRef(false);
   useEffect(() => {
     if (checkedMissedRef.current) {
@@ -875,32 +932,77 @@ export default function App() {
     }
     checkedMissedRef.current = true;
     const { hhmm, dateKey } = getClockInfo(new Date());
-    const missed = tasksRef.current.filter(
+    const todayPending = tasksRef.current.filter(
+      (task) => !task.done && (!task.date || task.date === dateKey),
+    );
+    const missed = todayPending.filter(
       (task) =>
-        !task.done &&
         Boolean(task.time) &&
-        (!task.date || task.date === dateKey) &&
         task.time < hhmm &&
         task.lastAlertedKey !== `${dateKey} ${task.time}`,
     );
+    const overdueDays = tasksRef.current.filter(
+      (task) => !task.done && Boolean(task.date) && task.date < dateKey,
+    );
+
+    const openTimelineAction = {
+      label: 'عرض',
+      onAction: () => {
+        setSmartView('scheduled' as SmartView);
+        setSelectedCategory(null);
+        setViewMode('timeline');
+        dismissToast();
+      },
+    };
+
     if (missed.length > 0) {
       showToast(
         missed.length === 1
           ? `فات وقت مهمة أثناء إغلاق التطبيق: ${missed[0].text} (${missed[0].time})`
           : `فات وقت ${missed.length} مهام أثناء إغلاق التطبيق`,
         'info',
-        {
-          label: 'عرض',
-          onAction: () => {
-            setSmartView('scheduled');
-            setSelectedCategory(null);
-            setViewMode('timeline');
-            dismissToast();
-          },
-        },
+        openTimelineAction,
         7000,
       );
     }
+
+    // Fire once-per-day smart digest notification when user has tasks today or overdue
+    const digestKey = 'Touzani_DailyDigestDate_v1';
+    let alreadySentToday = false;
+    try {
+      alreadySentToday = window.localStorage.getItem(digestKey) === dateKey;
+    } catch {
+      alreadySentToday = false;
+    }
+
+    if (!alreadySentToday && (todayPending.length > 0 || overdueDays.length > 0)) {
+      const timer = window.setTimeout(() => {
+        try {
+          window.localStorage.setItem(digestKey, dateKey);
+        } catch {
+          // Ignore storage errors.
+        }
+        const parts: string[] = [];
+        if (todayPending.length > 0) {
+          parts.push(`لديك ${todayPending.length} ${todayPending.length === 1 ? 'مهمة' : 'مهام'} لليوم`);
+        }
+        if (overdueDays.length > 0) {
+          parts.push(`${overdueDays.length} متأخرة من أيام سابقة`);
+        }
+        const summaryBody = `${parts.join(' و ')}.`;
+        showDesktopNotification(
+          'Touzani — ملخص مهام اليوم',
+          summaryBody,
+          `touzani-daily-${dateKey}`,
+          false,
+        );
+        if (missed.length === 0) {
+          showToast(`ملخص اليوم: ${summaryBody}`, 'info', openTimelineAction, 6500);
+        }
+      }, 2500);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
   }, [dismissToast, showToast]);
 
   // Pomodoro timer countdown

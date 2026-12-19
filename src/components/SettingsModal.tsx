@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Bell,
   BellOff,
@@ -11,7 +12,11 @@ import {
 } from 'lucide-react';
 import { ALARM_SOUND_META, SUPPORT_PHONE } from '../constants';
 import type { AlarmSound } from '../types';
-import type { NotifState } from '../utils/alerts';
+import {
+  ensureWebPushSubscription,
+  getStoredPushSubscription,
+  type NotifState,
+} from '../utils/alerts';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -54,11 +59,30 @@ export function SettingsModal({
   onOpenTrashSupport,
   onCopySupport,
 }: SettingsModalProps) {
+  const [pushCopyStatus, setPushCopyStatus] = useState<'idle' | 'copied' | 'unavailable'>('idle');
+
   if (!isOpen) {
     return null;
   }
 
   const effectiveOn = notificationsEnabled && notifState === 'granted';
+
+  const handleCopyPushSub = async () => {
+    const sub = getStoredPushSubscription() || (await ensureWebPushSubscription());
+    if (!sub) {
+      setPushCopyStatus('unavailable');
+      window.setTimeout(() => setPushCopyStatus('idle'), 3000);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(sub, null, 2));
+      setPushCopyStatus('copied');
+      window.setTimeout(() => setPushCopyStatus('idle'), 2500);
+    } catch {
+      setPushCopyStatus('unavailable');
+      window.setTimeout(() => setPushCopyStatus('idle'), 3000);
+    }
+  };
 
   return (
     <div
@@ -134,13 +158,27 @@ export function SettingsModal({
             </div>
 
             {effectiveOn && (
-              <button
-                type="button"
-                onClick={onTestNotification}
-                className="w-full rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
-              >
-                إرسال إشعار تجريبي الآن
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={onTestNotification}
+                  className="w-full rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+                >
+                  إرسال إشعار تجريبي الآن
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPushSub()}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-[11.5px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {pushCopyStatus === 'copied'
+                    ? 'تم نسخ اشتراك Web Push بنجاح'
+                    : pushCopyStatus === 'unavailable'
+                      ? 'يتطلب نسخة منشورة مفعّل بها Service Worker'
+                      : 'نسخ اشتراك Web Push (JSON)'}
+                </button>
+              </div>
             )}
 
             <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
